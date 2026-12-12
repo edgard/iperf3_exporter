@@ -34,7 +34,8 @@ jobs:
           git show "$BASE:.release-please-manifest.json" > "$RUNNER_TEMP/base.json"
           jq -se 'map(.["."] | split(".")[0]) | first == last' "$RUNNER_TEMP/base.json" .release-please-manifest.json
 
-  test:
+  go-tests:
+    name: test (${{ matrix.go }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -55,6 +56,14 @@ jobs:
           sudo apt-get update && sudo apt-get install -y python3-yaml
           go build -o "$RUNNER_TEMP/exporter" ./cmd/iperf3_exporter
           /usr/bin/python3 tests/e2e/lifecycle.py "$RUNNER_TEMP/exporter"
+
+  # Branch protection requires a single "test" check across Go versions.
+  test:
+    needs: go-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.go-tests.result }}" = success
 
   build:
     runs-on: ubuntu-latest
