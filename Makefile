@@ -4,7 +4,8 @@ VERSION=$(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 COMMIT=$(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 DATE=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
 LDFLAGS=-s -w -X github.com/prometheus/common/version.Version=${VERSION} -X github.com/prometheus/common/version.Branch=$(shell git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown") -X github.com/prometheus/common/version.Revision=${COMMIT} -X github.com/prometheus/common/version.BuildDate=${DATE} -X github.com/prometheus/common/version.BuildUser=makefile
-REPO_NAME=$(shell grep -m 1 "^module" go.mod | awk '{print $$2}')
+IMAGE ?= ghcr.io/edgard/iperf3_exporter
+ARCH ?= $(shell go env GOARCH)
 
 .PHONY: all default build clean test lint vet mod generate docker help
 
@@ -48,5 +49,11 @@ generate:
 	go generate ./...
 
 docker:
-	@echo "Building Docker image for local development..."
-	docker build -t ${REPO_NAME}:${VERSION} .
+	@set -eu; \
+	work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; \
+	mkdir -p "$work/linux/$(ARCH)"; \
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -mod=readonly \
+	  -ldflags "$(LDFLAGS)" -o "$work/linux/$(ARCH)/$(BINARY_NAME)" ./cmd/iperf3_exporter; \
+	cp Dockerfile "$work"; \
+	docker buildx build --platform linux/$(ARCH) --load --build-arg VERSION="$(VERSION)" \
+	  -t "$(IMAGE):$(VERSION)" "$work"

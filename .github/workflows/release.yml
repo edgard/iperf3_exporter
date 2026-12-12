@@ -5,56 +5,109 @@ on:
     branches: [master]
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: release-master
   cancel-in-progress: false
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
+      major: ${{ steps.release.outputs.major }}
+      minor: ${{ steps.release.outputs.minor }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
         id: release
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
 
   goreleaser:
+    outputs:
+      digest: ${{ steps.index.outputs.digest }}
     needs: release-please
-    if: ${{ needs.release-please.outputs.release_created }}
+    if: needs.release-please.outputs.created == 'true'
+    env:
+      GORELEASER_CURRENT_TAG: ${{ needs.release-please.outputs.tag }}
+      GOTOOLCHAIN: local
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ needs.release-please.outputs.sha }}
           fetch-depth: 0
-
-      - uses: actions/setup-go@v6
+          persist-credentials: false
+      - name: Check the tagged commit and stop if assets already exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test "$(git rev-parse "refs/tags/$GORELEASER_CURRENT_TAG^{commit}")" = "$(git rev-parse HEAD)"
+          test "$(gh release view "$GORELEASER_CURRENT_TAG" --json assets --jq '.assets | length')" = 0
+      - name: Reject stale retries before GoReleaser updates the GitHub release
+        if: ${{ !contains(needs.release-please.outputs.tag, '-') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: test "$(gh release view --json tagName --jq .tagName)" = "$GORELEASER_CURRENT_TAG"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version-file: go.mod
-          cache: true
-
-      - uses: docker/setup-qemu-action@v3
-
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
+          go-version: '1.27.5'
+      - run: go mod verify && go mod tidy -diff
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: goreleaser/goreleaser-action@v6
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
-          version: "~> v2"
-          args: release --clean
+          version: v2.20.6
+          args: release --clean --skip=changelog
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read the versioned index digest from GoReleaser
+        id: index
+        run: |
+          awk -v ref="ghcr.io/$GITHUB_REPOSITORY:$GORELEASER_CURRENT_TAG" '$2 == ref { print "digest=sha256:" $1 }' dist/digests.txt >> "$GITHUB_OUTPUT"
+
+  promote:
+    needs: [release-please, goreleaser]
+    if: ${{ needs.release-please.outputs.created == 'true' && !contains(needs.release-please.outputs.tag, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      TAG: ${{ needs.release-please.outputs.tag }}
+      DIGEST: ${{ needs.goreleaser.outputs.digest }}
+    steps:
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify the latest release and published index
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test "$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" = "$TAG"
+          docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{json .Manifest}}' |
+            jq -e --arg digest "$DIGEST" '.digest == $digest and ([.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"])'
+      - name: Promote the verified index without rebuilding
+        env:
+          MAJOR: ${{ needs.release-please.outputs.major }}
+          MINOR: ${{ needs.release-please.outputs.minor }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:$MAJOR" --tag "$IMAGE:$MAJOR.$MINOR" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"

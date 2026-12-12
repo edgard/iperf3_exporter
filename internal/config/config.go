@@ -1,23 +1,16 @@
 // Copyright 2019 Edgard Castro
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-// http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: MIT
 
 // Package config provides configuration handling for the iperf3_exporter.
 package config
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/alecthomas/kingpin/v2"
@@ -34,12 +27,15 @@ type Config struct {
 	Timeout       time.Duration
 	Logger        *slog.Logger
 	WebConfig     *web.FlagConfig
+	MaxConcurrent int
+	Profiling     bool
 }
 
 // NewConfig creates a new Config with default values.
 func NewConfig() *Config {
 	return &Config{
 		ListenAddress: ":9579",
+		Profiling:     true,
 		MetricsPath:   "/metrics",
 		ProbePath:     "/probe",
 		Timeout:       30 * time.Second,
@@ -61,6 +57,9 @@ func ParseFlags() *Config {
 	kingpin.Flag("iperf3.timeout", "iperf3 run timeout.").
 		Default(cfg.Timeout.String()).DurationVar(&cfg.Timeout)
 
+	kingpin.Flag("iperf3.max-concurrent-probes", "Maximum concurrent probes (0 for unlimited).").Default("0").IntVar(&cfg.MaxConcurrent)
+	var explicit bool
+	kingpin.Flag("web.enable-pprof", "Enable profiling (implicit default deprecated, use --no-web.enable-pprof to disable).").Default("true").IsSetByUser(&explicit).BoolVar(&cfg.Profiling)
 	// Add web configuration flags (TLS, basic auth, etc.)
 	cfg.WebConfig = webflag.AddFlags(kingpin.CommandLine, cfg.ListenAddress)
 
@@ -78,7 +77,17 @@ func ParseFlags() *Config {
 	// Parse flags
 	kingpin.Parse()
 
-	// Initialize logger
+	// Startup warnings must be visible even at --log.level=error.
+	startup := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if *logFormat == "json" {
+		startup = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	} else if *logFormat != "logfmt" {
+		startup.Warn("unsupported --log.format, using logfmt")
+	}
+	if !explicit {
+		startup.Warn("Implicit profiling is deprecated and will be disabled in a future major release. Set --web.enable-pprof or --no-web.enable-pprof explicitly.")
+	}
+
 	var logLevelSlog slog.Level
 
 	switch *logLevel {
@@ -91,6 +100,7 @@ func ParseFlags() *Config {
 	case "error":
 		logLevelSlog = slog.LevelError
 	default:
+		startup.Warn("unsupported --log.level, using info")
 		logLevelSlog = slog.LevelInfo
 	}
 
@@ -114,15 +124,23 @@ func ParseFlags() *Config {
 
 // Validate validates the configuration.
 func (c *Config) Validate() error {
-	// Validate basic configuration
-	if c.MetricsPath == "" {
-		return errors.New("metrics path cannot be empty")
+	if c.MetricsPath == c.ProbePath {
+		return errors.New("metrics and probe paths must differ")
 	}
-
-	if c.ProbePath == "" {
-		return errors.New("probe path cannot be empty")
+	for _, p := range []string{c.MetricsPath, c.ProbePath} {
+		// ServeMux accepts a trailing slash as a subtree route. Preserve it for
+		// existing scrapers while rejecting paths that would be normalized.
+		base := strings.TrimSuffix(p, "/")
+		reserved := base == "/" || base == "/health" || base == "/ready" ||
+			base == "/debug/pprof" || strings.HasPrefix(base, "/debug/pprof/")
+		if reserved || !strings.HasPrefix(base, "/") || path.Clean(base) != base ||
+			strings.ContainsAny(base, "{}?#%\\ \r\n\t") {
+			return fmt.Errorf("invalid or reserved endpoint path %q", p)
+		}
 	}
-
+	if c.MaxConcurrent < 0 {
+		return errors.New("iperf3.max-concurrent-probes cannot be negative")
+	}
 	if c.Timeout <= 0 {
 		return errors.New("timeout must be greater than 0")
 	}

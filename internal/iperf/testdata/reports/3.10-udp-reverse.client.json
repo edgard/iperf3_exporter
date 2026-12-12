@@ -1,0 +1,40 @@
+{
+  "start": {
+    "version": "iperf 3.10",
+    "test_start": {
+      "protocol": "UDP",
+      "reverse": 1
+    }
+  },
+  "end": {
+    "streams": [
+      {
+        "udp": {
+          "start": 0,
+          "end": 1.000334,
+          "seconds": 1.000334,
+          "bytes": 126000,
+          "bits_per_second": 1007663.4404109027,
+          "jitter_ms": 0.011944093374466067,
+          "lost_packets": 0,
+          "packets": 105,
+          "lost_percent": 0,
+          "out_of_order": 0,
+          "sender": false
+        }
+      }
+    ],
+    "sum": {
+      "start": 0,
+      "end": 1.00023,
+      "seconds": 1.00023,
+      "bytes": 126000,
+      "bits_per_second": 1007663.4404109027,
+      "jitter_ms": 0.011944093374466067,
+      "lost_packets": 0,
+      "packets": 105,
+      "lost_percent": 0,
+      "sender": false
+    }
+  }
+}

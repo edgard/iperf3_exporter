@@ -1,0 +1,39 @@
+# HELP iperf3_received_bytes Total received bytes for the last test run.
+# HELP iperf3_received_jitter_ms Jitter in milliseconds for received packets in UDP mode.
+# HELP iperf3_received_lost_packets Total lost packets at the receiver in the last UDP test run.
+# HELP iperf3_received_lost_percent Percentage of packets lost at the receiver in the last UDP test run.
+# HELP iperf3_received_packets Total received packets for the last UDP test run.
+# HELP iperf3_received_seconds Total seconds spent receiving packets.
+# HELP iperf3_sent_bytes Total sent bytes for the last test run.
+# HELP iperf3_sent_jitter_ms Jitter in milliseconds for sent packets in UDP mode.
+# HELP iperf3_sent_lost_packets Total lost packets from the sender in the last UDP test run.
+# HELP iperf3_sent_lost_percent Percentage of packets lost from the sender in the last UDP test run.
+# HELP iperf3_sent_packets Total sent packets for the last UDP test run.
+# HELP iperf3_sent_seconds Total seconds spent sending packets.
+# HELP iperf3_up Was the last iperf3 probe successful (1 for success, 0 for failure).
+# TYPE iperf3_received_bytes gauge
+# TYPE iperf3_received_jitter_ms gauge
+# TYPE iperf3_received_lost_packets gauge
+# TYPE iperf3_received_lost_percent gauge
+# TYPE iperf3_received_packets gauge
+# TYPE iperf3_received_seconds gauge
+# TYPE iperf3_sent_bytes gauge
+# TYPE iperf3_sent_jitter_ms gauge
+# TYPE iperf3_sent_lost_packets gauge
+# TYPE iperf3_sent_lost_percent gauge
+# TYPE iperf3_sent_packets gauge
+# TYPE iperf3_sent_seconds gauge
+# TYPE iperf3_up gauge
+iperf3_received_bytes{port="5201",target="fixture"} 126000
+iperf3_received_jitter_ms{port="5201",target="fixture"} 0.00756195197556245
+iperf3_received_lost_packets{port="5201",target="fixture"} 0
+iperf3_received_lost_percent{port="5201",target="fixture"} 0
+iperf3_received_packets{port="5201",target="fixture"} 105
+iperf3_received_seconds{port="5201",target="fixture"} 1.000287
+iperf3_sent_bytes{port="5201",target="fixture"} 126000
+iperf3_sent_jitter_ms{port="5201",target="fixture"} 0.00756195197556245
+iperf3_sent_lost_packets{port="5201",target="fixture"} 0
+iperf3_sent_lost_percent{port="5201",target="fixture"} 0
+iperf3_sent_packets{port="5201",target="fixture"} 105
+iperf3_sent_seconds{port="5201",target="fixture"} 1.000185
+iperf3_up{port="5201",target="fixture"} 1

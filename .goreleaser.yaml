@@ -1,8 +1,6 @@
 version: 2
 
-before:
-  hooks:
-    - go mod tidy
+project_name: iperf3_exporter
 
 builds:
   - main: ./cmd/iperf3_exporter
@@ -17,71 +15,98 @@ builds:
       - -s -w
       - -X github.com/prometheus/common/version.Version={{.Version}}
       - -X github.com/prometheus/common/version.Branch={{.Branch}}
-      - -X github.com/prometheus/common/version.Revision={{.ShortCommit}}
+      - -X github.com/prometheus/common/version.Revision={{.FullCommit}}
       - -X github.com/prometheus/common/version.BuildDate={{.Date}}
       - -X github.com/prometheus/common/version.BuildUser=goreleaser
     flags:
       - -trimpath
+      - -mod=readonly
 
 archives:
   - name_template: "{{ .ProjectName }}-{{ .Version }}-{{ .Os }}-{{ .Arch }}"
+    wrap_in_directory: true
     files:
       - LICENSE
       - NOTICE
       - README.md
 
 checksum:
-  name_template: 'checksums.txt'
+  name_template: 'sha256sums.txt'
 
-changelog:
-  sort: asc
-  use: github
-  groups:
-    - title: Features
-      regexp: '^.*?feat(\(.+\))??!?:.+$'
-      order: 0
-    - title: Bug Fixes
-      regexp: '^.*?(fix|refactor)(\(.+\))??!?:.+$'
-      order: 1
-    - title: Documentation
-      regexp: '^.*?docs(\(.+\))??!?:.+$'
-      order: 2
-    - title: Other
-      order: 999
-  filters:
-    exclude:
-      - '^test:'
-      - '^chore:'
-      - 'Merge pull request'
-      - 'Merge branch'
-
-dockers:
-  - image_templates:
-      - "ghcr.io/edgard/iperf3_exporter:{{ .Version }}-amd64"
-    use: buildx
-    dockerfile: Dockerfile
-    build_flag_templates:
-      - "--platform=linux/amd64"
-    goarch: amd64
-
-  - image_templates:
-      - "ghcr.io/edgard/iperf3_exporter:{{ .Version }}-arm64"
-    use: buildx
-    dockerfile: Dockerfile
-    build_flag_templates:
-      - "--platform=linux/arm64"
-    goarch: arm64
-
-docker_manifests:
-  - name_template: "ghcr.io/edgard/iperf3_exporter:{{ .Version }}"
-    image_templates:
-      - "ghcr.io/edgard/iperf3_exporter:{{ .Version }}-amd64"
-      - "ghcr.io/edgard/iperf3_exporter:{{ .Version }}-arm64"
-
-  - name_template: "ghcr.io/edgard/iperf3_exporter:latest"
-    image_templates:
-      - "ghcr.io/edgard/iperf3_exporter:{{ .Version }}-amd64"
-      - "ghcr.io/edgard/iperf3_exporter:{{ .Version }}-arm64"
-
+# Attach artifacts to the release created by release-please.
 release:
+  mode: keep-existing
   prerelease: auto
+  replace_existing_artifacts: false
+  preflight:
+    fail_on_error: true
+
+dockers_v2:
+  - &image
+    id: multi
+    images:
+      - ghcr.io/edgard/iperf3_exporter
+    tags:
+      - "{{ .Version }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    build_args:
+      VERSION: "{{ .Version }}"
+    labels: &metadata
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.description: "Prometheus exporter for iperf3"
+      org.opencontainers.image.created: "{{ .Date }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.source: "https://github.com/edgard/iperf3_exporter"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.url: "https://github.com/edgard/iperf3_exporter"
+      org.opencontainers.image.documentation: "https://github.com/edgard/iperf3_exporter/blob/{{ .FullCommit }}/README.md"
+      org.opencontainers.image.issues: "https://github.com/edgard/iperf3_exporter/issues"
+      org.opencontainers.image.vendor: edgard
+      org.opencontainers.image.authors: edgard
+      org.opencontainers.image.licenses: MIT
+      org.opencontainers.image.base.name: "alpine:3.25"
+      org.opencontainers.image.registry: ghcr.io
+      com.github.package.type: container
+      com.github.package.vcs-ref: "{{ .FullCommit }}"
+    annotations:
+      <<: *metadata
+      "manifest:org.opencontainers.image.title": "{{ .ProjectName }}"
+      "manifest:org.opencontainers.image.description": "Prometheus exporter for iperf3"
+      "manifest:org.opencontainers.image.created": "{{ .Date }}"
+      "manifest:org.opencontainers.image.version": "{{ .Version }}"
+      "manifest:org.opencontainers.image.source": "https://github.com/edgard/iperf3_exporter"
+      "manifest:org.opencontainers.image.revision": "{{ .FullCommit }}"
+      "manifest:org.opencontainers.image.url": "https://github.com/edgard/iperf3_exporter"
+      "manifest:org.opencontainers.image.documentation": "https://github.com/edgard/iperf3_exporter/blob/{{ .FullCommit }}/README.md"
+      "manifest:org.opencontainers.image.issues": "https://github.com/edgard/iperf3_exporter/issues"
+      "manifest:org.opencontainers.image.vendor": edgard
+      "manifest:org.opencontainers.image.authors": edgard
+      "manifest:org.opencontainers.image.licenses": MIT
+      "manifest:org.opencontainers.image.base.name": "alpine:3.25"
+      "manifest:org.opencontainers.image.registry": ghcr.io
+      "manifest:com.github.package.type": container
+      "manifest:com.github.package.vcs-ref": "{{ .FullCommit }}"
+      "manifest[linux/amd64]:org.opencontainers.image.ref.name": "{{ .Version }}-amd64"
+      "manifest[linux/arm64]:org.opencontainers.image.ref.name": "{{ .Version }}-arm64"
+
+  # Preserve the single-platform tags used by existing installations.
+  - &single
+    <<: *image
+    id: amd64
+    disable: "{{ .IsSnapshot }}"
+    platforms: [linux/amd64]
+    tags: ["{{ .Version }}-amd64"]
+    sbom: false
+    flags: ["--provenance=false", "--output=type=image,oci-mediatypes=true"]
+    annotations:
+      <<: *metadata
+      org.opencontainers.image.ref.name: "{{ .Version }}-amd64"
+  - <<: *single
+    id: arm64
+    platforms: [linux/arm64]
+    tags: ["{{ .Version }}-arm64"]
+    annotations:
+      <<: *metadata
+      org.opencontainers.image.ref.name: "{{ .Version }}-arm64"

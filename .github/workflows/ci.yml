@@ -1,5 +1,4 @@
 name: CI
-
 on:
   pull_request:
     branches: [master]
@@ -16,41 +15,87 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          go-version-file: go.mod
-          cache: true
-      - run: go mod tidy && git diff --exit-code go.mod go.sum
-      - uses: golangci/golangci-lint-action@v9
+          fetch-depth: 2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          version: latest
+          go-version: '1.27.5'
+      - run: go mod verify && go mod tidy -diff && go vet ./...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.16.0
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - run: govulncheck ./...
+      - name: Require compatibility review for a major release
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git show "$BASE:.release-please-manifest.json" > "$RUNNER_TEMP/base.json"
+          jq -se 'map(.["."] | split(".")[0]) | first == last' "$RUNNER_TEMP/base.json" .release-please-manifest.json
 
+  go-tests:
+    name: test (${{ matrix.go }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: [minimum, stable]
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: ${{ matrix.go == 'minimum' && 'go.mod' || '' }}
+          go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
+      - run: go version && go build ./... && go test -race -coverpkg=./... ./...
+      - if: matrix.go == 'stable'
+        run: |
+          go test ./internal/server -fuzz=FuzzQuery -fuzztime=10s
+          go test ./internal/iperf -fuzz=FuzzDecode -fuzztime=10s
+          sudo apt-get update && sudo apt-get install -y python3-yaml
+          go build -o "$RUNNER_TEMP/exporter" ./cmd/iperf3_exporter
+          /usr/bin/python3 tests/e2e/lifecycle.py "$RUNNER_TEMP/exporter"
+
+  # Branch protection requires a single "test" check across Go versions.
   test:
+    needs: go-tests
+    if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - run: sudo apt-get update && sudo apt-get install -y iperf3
-      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
-      - run: govulncheck ./...
-      - run: go test -v -race -cover ./...
+      - run: test "${{ needs.go-tests.result }}" = success
 
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          go-version-file: go.mod
-          cache: true
-      - run: go build -v ./...
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.5'
+      - name: Cross-compile Windows command and tests
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          go build ./cmd/iperf3_exporter
+          go test -c -o "$RUNNER_TEMP/" ./...
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
+        with:
+          version: v2.20.6
+          args: check
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - run: |
+          for arch in amd64 arm64; do
+            make docker ARCH="$arch" IMAGE=iperf-verify VERSION="$arch"
+            bash tests/e2e/container.sh "iperf-verify:$arch" "$arch"
+          done
 
   dependency-review:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/dependency-review-action@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
