@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -129,6 +130,23 @@ func (s *Server) Stop(ctx context.Context) error {
 
 func (s *Server) probeHandler(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
+	// HTTP/1.x disconnect monitoring starts once net/http reaches the body EOF.
+	// Keep accepting small POSTs, but never reserve a slot while reading them.
+	if r.Body != nil && r.Body != http.NoBody {
+		const maxBody = 64 << 10
+		if _, err := io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxBody)); err != nil {
+			s.failures.Inc()
+			if r.ProtoMajor == 1 {
+				w.Header().Set("Connection", "close")
+			}
+			if _, oversized := errors.AsType[*http.MaxBytesError](err); oversized {
+				http.Error(w, "probe body exceeds 64 KiB", http.StatusRequestEntityTooLarge)
+			} else {
+				http.Error(w, "invalid probe body", http.StatusBadRequest)
+			}
+			return
+		}
+	}
 	cfg, err := parseProbe(r, start, s.config.Timeout)
 	if err != nil {
 		s.failures.Inc()

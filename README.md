@@ -145,6 +145,8 @@ curl 'http://localhost:9579/probe?target=127.0.0.1&port=&port=1234&period='
 curl -H 'X-Prometheus-Scrape-Timeout-Seconds: 4' 'http://localhost:9579/probe?target=127.0.0.1'
 ```
 
+Send probe parameters in the query string. The exporter reads and discards request bodies up to 64 KiB before reserving a probe slot. Larger bodies return HTTP 413 and incomplete bodies return HTTP 400 if the connection is still open.
+
 Malformed encoding, blank targets and invalid options return HTTP 400. When all configured slots are busy, additional valid requests get HTTP 429 immediately. Neither starts a process. A failed or timed-out run returns HTTP 200 with `iperf3_up 0` and zero measurements for the requested mode. Disconnecting cancels the child. The exporter suppresses interval reports and stops a run above 1 MiB stdout or 64 KiB stderr. Diagnostic excerpts are limited to 4 KiB.
 
 ### Operating the service
@@ -217,7 +219,7 @@ Scrape `/metrics` separately for Go, process, build and HTTP metrics and the fol
 | Metric | Description |
 |--------|-------------|
 | `iperf3_exporter_duration_seconds` | Summary of executed probes, including failed runs |
-| `iperf3_exporter_errors_total` | Rejected (400/429) and failed probes, including cancellations |
+| `iperf3_exporter_errors_total` | Rejected (400/413/429) and failed probes, including cancellations |
 
 ### Querying the Bandwidth
 

@@ -3,7 +3,7 @@ package e2e
 
 import (
 	"context"
-
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,11 +12,10 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
-
 	"strings"
 	"sync/atomic"
-
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/edgard/iperf3_exporter/internal/collector"
@@ -296,4 +295,32 @@ func TestProfilingMethodsUnderCustomRoute(t *testing.T) {
 		}
 	}
 	contains(t, get(s, "/metrics").Body.String(), "iperf3_exporter_duration_seconds_count 0", "iperf3_exporter_errors_total 0")
+}
+
+func TestProbeBodyAdmission(t *testing.T) {
+	calls := 0
+	s := newServer(1, func(context.Context, iperf.Config) iperf.Result {
+		calls++
+		return iperf.Result{Success: true}
+	})
+	const limit = 64 << 10
+	for _, tc := range []struct {
+		body io.Reader
+		want int
+	}{
+		{strings.NewReader(strings.Repeat("x", limit+1)), 413},
+		{io.NopCloser(strings.NewReader(strings.Repeat("x", limit+1))), 413},
+		{iotest.ErrReader(io.ErrUnexpectedEOF), 400},
+		{strings.NewReader(strings.Repeat("x", limit)), 200},
+	} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/probe?target=fixture", tc.body))
+		if w.Code != tc.want {
+			t.Errorf("want %d got %d", tc.want, w.Code)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("got %d runner calls, want 1", calls)
+	}
+	contains(t, get(s, "/metrics").Body.String(), "iperf3_exporter_duration_seconds_count 1", "iperf3_exporter_errors_total 3")
 }

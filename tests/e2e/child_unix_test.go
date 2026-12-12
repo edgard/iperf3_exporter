@@ -37,9 +37,18 @@ exec sleep 20`)
 	s := server.New(cfg)
 	ts := httptest.NewServer(s)
 	defer ts.Close()
-	for _, disconnect := range []bool{true, false} {
+	for _, kind := range []string{"fixed", "chunked", "empty", "timeout"} {
+		disconnect := kind != "timeout"
+		method := http.MethodGet
+		var bodyReader io.Reader
+		switch kind {
+		case "fixed":
+			method, bodyReader = http.MethodPost, strings.NewReader("ignored")
+		case "chunked":
+			method, bodyReader = http.MethodPost, io.NopCloser(strings.NewReader("ignored"))
+		}
 		ctx, cancel := context.WithCancel(t.Context())
-		req, err := http.NewRequestWithContext(ctx, "GET", ts.URL+"/probe?target=slow&udp_mode=true", nil)
+		req, err := http.NewRequestWithContext(ctx, method, ts.URL+"/probe?target=slow&udp_mode=true", bodyReader)
 		if err != nil {
 			cancel()
 			t.Fatal(err)
@@ -83,7 +92,7 @@ exec sleep 20`)
 			time.Sleep(10 * time.Millisecond)
 		}
 		if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-			t.Fatal("child still present")
+			t.Fatalf("%s HTTP/1.1 request left child %d running", kind, pid)
 		}
 		if err := os.Remove(pidfile); err != nil {
 			t.Fatal(err)
