@@ -332,7 +332,7 @@ go build -o iperf3_exporter ./cmd/iperf3_exporter
 go test ./...
 ```
 
-Run `promtool test rules tests/bandwidth.yml` to verify the queries. See [release and upgrade notes](RELEASING.md) for compatibility checks, dependency updates and release recovery.
+Run `promtool test rules tests/bandwidth.yml` to verify the queries.
 
 ## License
 
