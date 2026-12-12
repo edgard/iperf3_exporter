@@ -1,38 +1,23 @@
 # iPerf3 Exporter
 
-A Prometheus exporter for iPerf3 network performance metrics.
+Measure TCP and UDP throughput, UDP jitter and packet loss with iPerf3 and Prometheus.
 
-[![Go Report Card](https://goreportcard.com/badge/github.com/edgard/iperf3_exporter)](https://goreportcard.com/report/github.com/edgard/iperf3_exporter)
-[![Docker Pulls](https://img.shields.io/docker/pulls/ghcr.io/edgard/iperf3_exporter.svg)](https://github.com/users/edgard/packages/container/package/iperf3_exporter)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/edgard/iperf3_exporter/blob/master/LICENSE)
+Each valid scrape of `/probe` runs one test from the exporter to an iPerf3 server. Start the server on the target with `iperf3 -s` (default port `5201`). Set `reverse_mode=true` to measure traffic from the server back to the exporter.
 
-## ⚠️ IMPORTANT: Docker Image Name Change
-
-**The Docker image has moved to GitHub Container Registry (ghcr.io) and the name has changed from `iperf3-exporter` to `iperf3_exporter` following GitHub's naming standards. If you were using the old image name, please update your references.**
-
-The iPerf3 exporter allows iPerf3 probing of endpoints for Prometheus monitoring, enabling you to measure network performance metrics like bandwidth, jitter, and packet loss.
-
-## Features
-
-- Measure network bandwidth between hosts
-- Monitor network performance over time
-- Support for both TCP and UDP tests
-- Configurable test parameters (duration, bitrate, etc.)
-- TLS support for secure communication
-- Basic authentication for access control
-- Health and readiness endpoints for monitoring
-- Prometheus metrics for exporter itself
+Scrape `/metrics` for exporter telemetry without starting a test. Restrict access to trusted scrapers because callers choose the probe destination and can generate substantial traffic.
 
 ## Installation
 
-### From Binaries
+### Linux binaries
 
-Select a [release](https://github.com/edgard/iperf3_exporter/releases) and Linux architecture. Run in an empty directory.
+Install `iperf3` on the exporter's `PATH`. Use iPerf3 3.11 or newer for separate UDP sender and receiver results. The oldest tested client is 3.10.
+
+Run these commands in an empty directory on Linux. They use `curl` and `jq` to select the [latest release](https://github.com/edgard/iperf3_exporter/releases/latest). To pin a release, replace the `version` assignment with a tag such as `version=1.4.0`.
 
 ```bash
 set -eu
-version=1.3.1
-arch=amd64  # or arm64
+arch=amd64  # Use arm64 on 64-bit ARM.
+version=$(curl -fsSL https://api.github.com/repos/edgard/iperf3_exporter/releases/latest | jq -er .tag_name)
 base=https://github.com/edgard/iperf3_exporter/releases/download/$version
 stem=iperf3_exporter-$version-linux-$arch
 curl -fsSLO "$base/$stem.tar.gz"
@@ -43,60 +28,67 @@ install -Dm755 "$stem/iperf3_exporter" "$HOME/.local/bin/iperf3_exporter"
 "$HOME/.local/bin/iperf3_exporter" --version
 ```
 
-Install iperf3 on PATH before starting the service. We recommend 3.11+ for directional UDP results. The oldest verified client is 3.10. Containers include iperf3.
-
-### Using Docker
+Start the exporter for a local Prometheus instance.
 
 ```bash
-docker run --rm -d -p 9579:9579 --name iperf3_exporter ghcr.io/edgard/iperf3_exporter:latest
+"$HOME/.local/bin/iperf3_exporter" --web.listen-address=127.0.0.1:9579 --no-web.enable-pprof
 ```
 
-The Docker images are available for multiple architectures (amd64, arm64) and are published to GitHub Container Registry.
+### Docker
 
-### Building from Source
+The Linux image includes `iperf3` and supports amd64 and arm64. Use `ghcr.io/edgard/iperf3_exporter` (with an underscore) when migrating from the old `iperf3-exporter` image. Replace `latest` with a release tag to pin a version.
 
 ```bash
-# Clone repository
+docker run --rm -d --name iperf3_exporter -p 127.0.0.1:9579:9579 \
+  ghcr.io/edgard/iperf3_exporter:latest --no-web.enable-pprof
+```
+
+This publishes the exporter on the Docker host's loopback interface. Probe targets must be reachable from inside the container. A target of `127.0.0.1` refers to the container itself.
+
+### Building from source
+
+Use Go 1.26.0 or newer and install `iperf3` on your `PATH`.
+
+```bash
 git clone https://github.com/edgard/iperf3_exporter.git
 cd iperf3_exporter
-
-# Build
 go build -o iperf3_exporter ./cmd/iperf3_exporter
-
-# Run
-./iperf3_exporter
+./iperf3_exporter --web.listen-address=127.0.0.1:9579 --no-web.enable-pprof
 ```
 
 ## Usage
 
-### Starting the Exporter
+### Run a probe
+
+Replace `iperf.example.com` with a server you control. The first request checks the exporter. The second runs a five-second TCP test capped at 10 Mbit/s.
 
 ```bash
-./iperf3_exporter [flags]
+curl -fsS http://127.0.0.1:9579/health
+curl -fsS 'http://127.0.0.1:9579/probe?target=iperf.example.com&bitrate=10M&period=5s'
 ```
+
+Check `iperf3_up` in the response. A value of `1` means the test succeeded. An HTTP 200 response alone does not guarantee a successful test.
 
 ### Configuration
 
-iPerf3 exporter is configured via command-line flags:
+Run `iperf3_exporter --help` for all flags or `iperf3_exporter --version` for build information. The defaults below apply when you omit the flags.
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--web.listen-address` | Addresses on which to expose metrics and web interface (repeatable) | `:9579` |
-| `--web.telemetry-path` | Path under which to expose metrics | `/metrics` |
+| `--web.listen-address` | Listen address for all HTTP endpoints (repeatable) | `:9579` |
+| `--web.telemetry-path` | Exporter telemetry path | `/metrics` |
 | `--web.probe-path` | Path under which to expose the probe endpoint | `/probe` |
-| `--iperf3.timeout` | Maximum probe time | `30s` |
-| `--iperf3.max-concurrent-probes` | Concurrent probe limit, 0 allows unlimited probes | `0` |
-| `--web.enable-pprof` | Expose profiling under /debug/pprof/ | `true` |
-| `--web.config.file` | Path to configuration file that can enable TLS or authentication | |
+| `--iperf3.timeout` | Maximum time per probe, including setup (must be positive) | `30s` |
+| `--iperf3.max-concurrent-probes` | Maximum concurrent probes. Zero allows unlimited probes. | `0` |
+| `--web.enable-pprof` | Enable profiling at `/debug/pprof/` | `true` |
+| `--web.config.file` | Web configuration file for TLS and authentication | None |
 | `--web.systemd-socket` | Use systemd socket activation listeners instead of port listeners (Linux only) | `false` |
 | `--log.level` | Only log messages with the given severity or above | `info` |
 | `--log.format` | Output format of log messages | `logfmt` |
 
 #### Web Configuration File
 
-The exporter supports a configuration file for TLS and authentication settings. This file is specified with the `--web.config.file` flag.
-
-Example configuration file:
+Pass `--web.config.file=web.yml` to configure TLS and HTTP basic authentication on all HTTP endpoints. These settings do not secure the iPerf3 test traffic. Replace the example paths and password hash in `web.yml` before starting the exporter.
 
 ```yaml
 tls_server_config:
@@ -109,31 +101,33 @@ basic_auth_users:
 
 For more details on the web configuration file format, see the [exporter-toolkit documentation](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md).
 
-To view all available command-line flags, run:
-
-```bash
-./iperf3_exporter -h
-```
-
 ### Timeout Behavior
 
-Budget the smaller of the configured timeout, the remaining request deadline and the first `X-Prometheus-Scrape-Timeout-Seconds` value minus 500 ms. Only the header gets this margin. With no header or earlier deadline the full configured timeout applies (default 30s). A 60s header and 10s limit give 10s. A 30s header and default limit give 29.5s.
+The probe deadline uses the smallest of the following limits, measured from the start of the request handler.
 
-The test must fit strictly inside the budget. Round the period to the nearest whole second (ties to even), with a minimum of 1s, then clamp it. A 4s header allows 3s of testing. A 5.1s budget allows 5s. Invalid or nonfinite headers and budgets of 1s or less return HTTP 400. A positive 1s configured limit still allows the service to start.
+- The configured `--iperf3.timeout` (default `30s`).
+- The time remaining until the request deadline, if one exists.
+- The first `X-Prometheus-Scrape-Timeout-Seconds` value minus 500 ms, if supplied.
+
+Only the scrape header gets the 500 ms margin. A 60s header and a 10s configured timeout allow 10s. A 30s header and the default timeout allow 29.5s.
+
+The exporter rounds the requested period to the nearest whole second (ties to even), with a minimum of one second. It then shortens the test to fit strictly within the deadline. A 4s header allows at most 3s of testing. A 5.1s budget allows 5s.
+
+Invalid or nonfinite scrape timeouts and budgets of 1s or less return HTTP 400. A configured timeout of 1s allows startup but leaves too little time for any probe.
 
 ### Probe Parameters
 
-When making requests to the `/probe` endpoint, the following parameters can be used:
+Pass these parameters in the query string of `/probe`.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `target` | Target host to probe (required) | - |
+| `target` | Server hostname or IP address, without a port (required) | - |
 | `port` | Port that the target iperf3 server is listening on | 5201 |
 | `reverse_mode` | Run iperf3 in reverse mode (server sends, client receives) | false |
 | `udp_mode` | Run iperf3 in UDP mode instead of TCP | false |
-| `bitrate` | Bits/sec, optional decimal and K/M/G suffix, optional burst of 1–1000 (e.g. 1M/10). Zero removes the rate limit. For UDP mode, iperf3 defaults to 1 Mbit/sec if not specified. | - |
-| `period` | Go duration, at most 24h | 5s |
-| `bind` | Bind to a specific local IP address or interface | - |
+| `bitrate` | Bits per second. Accepts decimals, an uppercase `K`, `M` or `G` suffix and an optional burst of 1–1000 packets, e.g. `1M/10`. Zero removes the rate limit. | Unlimited for TCP, `1M` for UDP |
+| `period` | Nonnegative Go duration up to `24h`, subject to the probe deadline | 5s |
+| `bind` | Local source address passed to `iperf3 -B` | - |
 
 Empty optional values use defaults. The first occurrence wins, even if empty. `port=0` selects 5201 and `period=0s` selects 5s. Use ports 1–65535 otherwise. Encode a scoped address as `fe80::1%25eth0` for target or bind.
 
@@ -145,55 +139,62 @@ curl 'http://localhost:9579/probe?target=127.0.0.1&port=&port=1234&period='
 curl -H 'X-Prometheus-Scrape-Timeout-Seconds: 4' 'http://localhost:9579/probe?target=127.0.0.1'
 ```
 
-Send probe parameters in the query string. The exporter reads and discards request bodies up to 64 KiB before reserving a probe slot. Larger bodies return HTTP 413 and incomplete bodies return HTTP 400 if the connection is still open.
+The exporter reads and discards request bodies up to 64 KiB before reserving a probe slot. Larger bodies return HTTP 413 and incomplete bodies return HTTP 400 if the connection is still open.
 
-Malformed encoding, blank targets and invalid options return HTTP 400. When all configured slots are busy, additional valid requests get HTTP 429 immediately. Neither starts a process. A failed or timed-out run returns HTTP 200 with `iperf3_up 0` and zero measurements for the requested mode. Disconnecting cancels the child. The exporter suppresses interval reports and stops a run above 1 MiB stdout or 64 KiB stderr. Diagnostic excerpts are limited to 4 KiB.
+Malformed query encoding, blank targets and invalid options return HTTP 400. If all probe slots are busy, additional valid requests return HTTP 429 without waiting. These rejections do not start an iPerf3 process. During shutdown the exporter can return HTTP 503 for new probes.
+
+A failed or timed-out run returns HTTP 200 with `iperf3_up` set to `0` and zero measurements for the requested mode. Disconnecting cancels the child process. The exporter suppresses interval reports and stops a run above 1 MiB of standard output or 64 KiB of standard error. Diagnostic excerpts are limited to 4 KiB.
 
 ### Operating the service
 
-Restrict network access to trusted scrapers. They choose the destinations. The web configuration protects all routes, including profiling. Set `--no-web.enable-pprof` to disable profiling or `--web.enable-pprof` to keep it. Implicit enablement warns once at startup and will become opt-in in a future major release.
+The default listener binds to all interfaces. Set `--web.listen-address` to limit exposure. Profiling is enabled by default in 1.x and will become opt-in in a future major release. To avoid a startup warning, explicitly disable it with `--no-web.enable-pprof` or enable it with `--web.enable-pprof`.
 
-Use distinct, clean absolute paths for metrics and probes. A trailing slash preserves subtree routing, so `/measure/` also matches `/measure/child`. The landing page `/`, `/health`, `/ready` and profiling routes are reserved. A missing executable prevents startup. If it disappears later, health returns 503 and probes report failure until restored. Readiness and telemetry remain available. SIGTERM and interrupt allow active requests up to 30s to finish before forced cancellation.
+Use distinct, clean absolute paths for metrics and probes. A trailing slash preserves subtree routing, so `/measure/` also matches `/measure/child`. The landing page `/`, `/health`, `/ready` and profiling routes are reserved.
+
+- `/health` checks whether the exporter can find `iperf3`. A missing executable prevents startup. If it disappears later, health returns HTTP 503 and probes fail until it is restored.
+- `/ready` returns HTTP 200 while the exporter serves requests, even if `iperf3` is missing. Neither check contacts a probe target.
+- On SIGTERM or interrupt, the exporter allows active requests up to 30s to finish before cancelling them.
 
 Log levels are `debug`, `info`, `warn` and `error`. Formats are `logfmt` and `json`. Unsupported values warn at startup and independently fall back to info and logfmt.
 
 ## Prometheus Configuration
 
-The iPerf3 exporter needs to be passed the target as a parameter, this can be done with relabelling.
+The first job runs one probe per server every minute. The second scrapes the exporter itself. Replace the example hostnames with your iPerf3 servers and use the exporter's address as seen by Prometheus. The loopback address works when Prometheus and the exporter share a host network.
 
-Example config:
-```yml
+```yaml
 scrape_configs:
-  - job_name: 'iperf3'
+  - job_name: iperf3
+    scrape_interval: 1m
+    scrape_timeout: 15s
     metrics_path: /probe
     static_configs:
-      - targets:
-        - foo.server
-        - bar.server
+      - targets: [iperf-a.example.com, iperf-b.example.com]
     params:
       port: ['5201']
-      # Optional: enable reverse mode
+      period: ['5s']
+      bitrate: ['10M']
       # reverse_mode: ['true']
-      # Optional: enable UDP mode
       # udp_mode: ['true']
-      # Optional: set bitrate limit
-      # bitrate: ['100M']
-      # Optional: set test period
-      # period: ['10s']
-      # Optional: bind to specific interface/IP
-      # bind: ['192.168.1.10']
+      # bind: ['192.0.2.10']
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [__param_target]
         target_label: instance
       - target_label: __address__
-        replacement: 127.0.0.1:9579  # The iPerf3 exporter's real hostname:port.
+        replacement: 127.0.0.1:9579
+
+  - job_name: iperf3_exporter
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['127.0.0.1:9579']
 ```
+
+This example caps each test at 10 Mbit/s. Remove `bitrate` to measure unrestricted TCP throughput. For UDP, choose a rate appropriate for the link. If you run multiple modes against the same target, use distinct job names or labels to keep the results separate.
 
 ### Available Metrics
 
-The exporter provides the following metrics:
+Each `/probe` response contains gauges for that test. Prometheus's `up` reports whether the scrape succeeded. Use `iperf3_up` to check the test itself.
 
 | Metric | Description | Labels |
 |--------|-------------|--------|
@@ -218,14 +219,16 @@ Scrape `/metrics` separately for Go, process, build and HTTP metrics and the fol
 
 | Metric | Description |
 |--------|-------------|
-| `iperf3_exporter_duration_seconds` | Summary of executed probes, including failed runs |
-| `iperf3_exporter_errors_total` | Rejected (400/413/429) and failed probes, including cancellations |
+| `iperf3_exporter_build_info` | Build and version information in labels |
+| `iperf3_exporter_duration_seconds_sum` | Total time in seconds spent on executed probes, including failed runs |
+| `iperf3_exporter_duration_seconds_count` | Number of executed probes, including failed runs |
+| `iperf3_exporter_errors_total` | Rejected probes (HTTP 400, 413 or 429) and failed runs, including cancellations |
 
 ### Querying the Bandwidth
 
 Each probe returns gauges for one test. Divide bytes by seconds and convert to Mbit/s. Filter failures and zero durations before averaging so a valid zero-throughput test still counts. Avoid `rate()` on these gauges.
 
-Receiver and sender respectively
+The first query measures received throughput and the second measures sent throughput.
 
 ```promql
 (iperf3_received_bytes * 8 / 1e6 / (iperf3_received_seconds > 0)) and (iperf3_up == 1)
@@ -243,19 +246,8 @@ avg_over_time(((iperf3_sent_bytes * 8 / 1e6 / (iperf3_sent_seconds > 0)) and (ip
 
 ## Contributing
 
-Contributions to the iperf3_exporter are welcome!
+Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages and pull request titles. Release Please uses the squash commit on `master` to determine the next version and generate the changelog.
 
-This project follows the [Conventional Commits](https://www.conventionalcommits.org/) specification. When contributing, please format your commit messages according to this standard:
-
-```
-<type>(<scope>): <description>
-
-[optional body]
-
-[optional footer(s)]
-```
-
-Examples:
 - `feat: add support for UDP tests`
 - `fix: correct metric label in collector`
 - `docs: update installation instructions`
@@ -291,13 +283,13 @@ Examples:
 
 ### Building and Testing
 
-The project uses a Makefile to streamline development tasks:
+Run these Makefile targets from the repository root.
 
 ```bash
 # Build the binary
 make build
 
-# Run all tests
+# Run the Go test suite
 make test
 
 # Complete development workflow (run mod, generate, lint, vet, tests and build)
@@ -322,7 +314,7 @@ make docker
 make help
 ```
 
-You can also use standard Go commands directly:
+You can also build and test directly with Go.
 
 ```bash
 # Build manually
@@ -332,7 +324,14 @@ go build -o iperf3_exporter ./cmd/iperf3_exporter
 go test ./...
 ```
 
-Run `promtool test rules tests/bandwidth.yml` to verify the queries.
+Run `promtool test rules tests/bandwidth.yml` to verify the bandwidth queries.
+
+To test the container on an amd64 or arm64 host, build a local image and run the end-to-end checks.
+
+```bash
+make docker IMAGE=iperf3-local VERSION=dev
+bash tests/e2e/container.sh iperf3-local:dev "$(go env GOARCH)"
+```
 
 ## License
 
