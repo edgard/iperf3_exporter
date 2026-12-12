@@ -7,7 +7,7 @@ The comparison points are release 1.3.1 and master at `34ab619`. Use a conventio
 - Allow more than one second for a probe and more than 1.5s in the scrape header. Only the header reserves 500ms. Periods are rounded and shortened to fit. Check malformed queries, bursts outside 1–1000 and periods over 24h if you see HTTP 400. Zero and empty optional port and period values retain the defaults. Disconnects now stop children. Allow 30s for graceful shutdown plus time for cleanup.
 - Probe gauges keep the `target` and `port` labels and the families listed in the [README](README.md#available-metrics). Update dashboards using the previously documented nonexistent unqualified UDP loss metrics to use `iperf3_received_lost_packets` and `iperf3_received_lost_percent`. Modern sender jitter and loss use the sender summary. Failed UDP probes now expose zero UDP gauges instead of TCP retransmits. Incomplete results and output over the documented limits report failure. Filter on `iperf3_up` and positive durations.
 - Exporter errors count each rejected or failed probe once. Duration counts each executed probe once. Scrape telemetry separately. The Go, process, build and promhttp collectors remain enabled per server. Runtime series can vary with platform and Go version.
-- Linux amd64 and arm64 keep the 1.3.1 archive directory and `sha256sums.txt`. Use the README installer. The GHCR path and version, version-amd64, version-arm64, major, major.minor and latest tags are retained. The multi-platform aliases advance only on newer stable versions. The release binary reports the full commit. Images follow master's non-root user and `/iperf3_exporter` entrypoint. Configure a health probe for `/health` if relying on the older image's built-in check.
+- Linux amd64 and arm64 keep the 1.3.1 archive directory and `sha256sums.txt`. Use the README installer. The GHCR path and version, version-amd64, version-arm64, major, major.minor and latest tags are retained. Stable releases update the shared aliases. Prereleases publish only versioned tags. The release binary reports the full commit. Images follow master's non-root user and `/iperf3_exporter` entrypoint. Configure a health probe for `/health` if relying on the older image's built-in check.
 - The current project license is MIT per master commit `a29687c`. Headers, image metadata and README now agree with LICENSE. NOTICE retains the SoundCloud and Prometheus acknowledgements. Historical release licenses remain unchanged.
 
 ## Refreshing build inputs
@@ -25,14 +25,13 @@ go vet ./...
 go test -race -coverpkg=./... ./...
 golangci-lint run
 govulncheck ./...
-python3 -B -m unittest discover -s .github/scripts
 goreleaser check
 goreleaser release --snapshot --clean --skip=changelog
 ```
 
 Resolve each action ref with e.g. `gh api repos/actions/checkout/commits/v6 --jq .sha`. Review the commit and update the SHA and comment together. Use `gh release view --repo OWNER/PROJECT --json tagName` for GoReleaser and golangci-lint and `go list -m -versions golang.org/x/vuln` for govulncheck. Update both workflows together and run actionlint. Keep the minimum job on the exact go.mod version with `GOTOOLCHAIN=local`. Check the stable job's compiler separately.
 
-Use `docker buildx imagetools inspect alpine:3.25` to check both Linux platforms and refresh the index digest in Dockerfile. Keep the base tag in GoReleaser and the release verifier in sync. Alpine supplies the supported iperf3 revision at build time. Both architectures reported 3.22.1 during this upgrade. Require real forward and reverse TCP and UDP probes before accepting a new revision. If a revision fails, hold publication and use the last verified image digest while investigating.
+Use `docker buildx imagetools inspect alpine:3.25` to check both Linux platforms and refresh the index digest in Dockerfile. Keep the GoReleaser base annotation in sync with Dockerfile. Alpine supplies the supported iperf3 revision at build time. Both architectures reported 3.22.1 during this upgrade. Require real forward and reverse TCP and UDP probes before accepting a new revision. If a revision fails, hold publication and use the last verified image digest while investigating.
 
 ```sh
 for arch in amd64 arm64; do
@@ -41,12 +40,14 @@ for arch in amd64 arm64; do
 done
 ```
 
-Use a disposable local registry for tag tests. In a separate fixture checkout replace the sole GoReleaser image destination with the loopback registry and confirm GitHub releases are disabled. Use synthetic tags and run the publishing build there. Call `release.promote` with that local repository and its inspected index. Check exact platform digests, then repeat with an older patch and a prerelease. Snapshot suffixes only describe local images.
+## Publishing and recovery
 
-## Recovery
+Release-please chooses the version, tags the release commit and writes the GitHub release notes. The Release workflow checks out that commit and runs GoReleaser once. GoReleaser keeps the notes, builds both Linux archives, publishes the images and attaches the artifacts and checksums to the existing release.
 
-Release-please owns tags and GitHub releases. The creation job records the tag's resolved commit in an HTML comment in the release notes. Preserve that comment. Publishing checks out the recorded commit, verifies clean modules and archives, uploads missing outputs and checks the downloaded files and registry manifests.
+The workflow checks the tag against the checkout and stops if release assets already exist. For stable releases, the tag must also be GitHub's latest release. This prevents a delayed retry of an older release from moving shared tags backwards. Use the normal release sequence on master. Publishing older maintenance releases would require a separate alias policy.
 
-If image publication fails after archive upload, open **Actions → Release → Run workflow**, select **master** and enter the existing numeric tag, for example `1.4.0`. Dispatch skips release-please. It validates the original commit again, reuses verified assets and repeats the remote checks. It can finish missing architecture or stable aliases without moving newer aliases backwards.
+If publication fails, inspect the GitHub release and GHCR before retrying. When no assets or images were published, select **Re-run failed jobs** on the original Actions run. This reuses the successful release-please job's outputs. Avoid rerunning the whole workflow.
 
-A missing release, absent marker, moved tag, incomplete archive set or conflicting digest requires investigation. Compare the original creation log, release assets and registry digests before taking further action. Never overwrite an existing version to bypass verification. Releases predating the marker cannot be recovered automatically.
+GoReleaser publishes images before uploading GitHub assets. A retry can rebuild and republish images. If publication was partial, compare the existing digests and checksums with the original run before repairing missing artifacts. The workflow does not resume partial uploads or overwrite existing GitHub assets. If the original build cannot be verified, release a new patch.
+
+After publication, verify the checksums using the README installer and inspect the multi-platform image with `docker buildx imagetools inspect ghcr.io/edgard/iperf3_exporter:VERSION`. Compare the platform digests with the version-amd64 and version-arm64 tags. Snapshot suffixes describe local images only.

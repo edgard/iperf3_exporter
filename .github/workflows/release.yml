@@ -3,12 +3,6 @@ name: Release
 on:
   push:
     branches: [master]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing release tag to verify and repair
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -19,37 +13,27 @@ concurrency:
 
 jobs:
   release-please:
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       issues: write
       pull-requests: write
     outputs:
-      tag: ${{ steps.release.outputs.tag_name || inputs.tag }}
-      sha: ${{ steps.source.outputs.sha }}
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
       - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
         id: release
-        if: github.event_name == 'push'
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        if: inputs.tag || steps.release.outputs.release_created == 'true'
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: source
-        if: inputs.tag || steps.release.outputs.release_created == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag_name || inputs.tag }}
-          CREATED_SHA: ${{ steps.release.outputs.sha }}
-        run: python3 .github/scripts/release.py resolve >> "$GITHUB_OUTPUT"
 
   goreleaser:
     needs: release-please
-    if: needs.release-please.outputs.sha != ''
+    if: needs.release-please.outputs.created == 'true'
+    env:
+      GORELEASER_CURRENT_TAG: ${{ needs.release-please.outputs.tag }}
+      GOTOOLCHAIN: local
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,9 +44,21 @@ jobs:
           ref: ${{ needs.release-please.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the tagged commit and stop if assets already exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test "$(git rev-parse "refs/tags/$GORELEASER_CURRENT_TAG^{commit}")" = "$(git rev-parse HEAD)"
+          test "$(gh release view "$GORELEASER_CURRENT_TAG" --json assets --jq '.assets | length')" = 0
+      - name: Prevent stale stable releases from moving image tags
+        if: ${{ !contains(needs.release-please.outputs.tag, '-') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: test "$(gh release view --json tagName --jq .tagName)" = "$GORELEASER_CURRENT_TAG"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.27.5'
+      - run: go mod verify && go mod tidy -diff
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
@@ -73,12 +69,6 @@ jobs:
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           version: v2.20.6
-          install-only: true
-      - run: goreleaser check
-      - name: Verify source, publish missing artifacts and verify remote results
+          args: release --clean --skip=changelog
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.release-please.outputs.tag }}
-          RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
-          GOTOOLCHAIN: local
-        run: python3 .github/scripts/release.py publish
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
