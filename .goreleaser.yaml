@@ -49,9 +49,6 @@ dockers_v2:
       - ghcr.io/edgard/iperf3_exporter
     tags:
       - "{{ .Version }}"
-      - "{{ if not .Prerelease }}{{ .Major }}.{{ .Minor }}{{ end }}"
-      - "{{ if not .Prerelease }}{{ .Major }}{{ end }}"
-      - "{{ if not .Prerelease }}latest{{ end }}"
     platforms:
       - linux/amd64
       - linux/arm64

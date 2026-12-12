@@ -22,6 +22,8 @@ jobs:
       created: ${{ steps.release.outputs.release_created }}
       tag: ${{ steps.release.outputs.tag_name }}
       sha: ${{ steps.release.outputs.sha }}
+      major: ${{ steps.release.outputs.major }}
+      minor: ${{ steps.release.outputs.minor }}
     steps:
       - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
         id: release
@@ -29,6 +31,8 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
 
   goreleaser:
+    outputs:
+      digest: ${{ steps.index.outputs.digest }}
     needs: release-please
     if: needs.release-please.outputs.created == 'true'
     env:
@@ -50,7 +54,7 @@ jobs:
         run: |
           test "$(git rev-parse "refs/tags/$GORELEASER_CURRENT_TAG^{commit}")" = "$(git rev-parse HEAD)"
           test "$(gh release view "$GORELEASER_CURRENT_TAG" --json assets --jq '.assets | length')" = 0
-      - name: Prevent stale stable releases from moving image tags
+      - name: Reject stale retries before GoReleaser updates the GitHub release
         if: ${{ !contains(needs.release-please.outputs.tag, '-') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -72,3 +76,38 @@ jobs:
           args: release --clean --skip=changelog
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read the versioned index digest from GoReleaser
+        id: index
+        run: |
+          awk -v ref="ghcr.io/$GITHUB_REPOSITORY:$GORELEASER_CURRENT_TAG" '$2 == ref { print "digest=sha256:" $1 }' dist/digests.txt >> "$GITHUB_OUTPUT"
+
+  promote:
+    needs: [release-please, goreleaser]
+    if: ${{ needs.release-please.outputs.created == 'true' && !contains(needs.release-please.outputs.tag, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      TAG: ${{ needs.release-please.outputs.tag }}
+      DIGEST: ${{ needs.goreleaser.outputs.digest }}
+    steps:
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify the latest release and published index
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test "$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" = "$TAG"
+          docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{json .Manifest}}' |
+            jq -e --arg digest "$DIGEST" '.digest == $digest and ([.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"])'
+      - name: Promote the verified index without rebuilding
+        env:
+          MAJOR: ${{ needs.release-please.outputs.major }}
+          MINOR: ${{ needs.release-please.outputs.minor }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:$MAJOR" --tag "$IMAGE:$MAJOR.$MINOR" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
