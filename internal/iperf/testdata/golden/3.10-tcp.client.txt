@@ -1,0 +1,18 @@
+# HELP iperf3_received_bytes Total received bytes for the last test run.
+# HELP iperf3_received_seconds Total seconds spent receiving packets.
+# HELP iperf3_retransmits Total retransmits for the last test run.
+# HELP iperf3_sent_bytes Total sent bytes for the last test run.
+# HELP iperf3_sent_seconds Total seconds spent sending packets.
+# HELP iperf3_up Was the last iperf3 probe successful (1 for success, 0 for failure).
+# TYPE iperf3_received_bytes gauge
+# TYPE iperf3_received_seconds gauge
+# TYPE iperf3_retransmits gauge
+# TYPE iperf3_sent_bytes gauge
+# TYPE iperf3_sent_seconds gauge
+# TYPE iperf3_up gauge
+iperf3_received_bytes{port="5201",target="fixture"} 131072
+iperf3_received_seconds{port="5201",target="fixture"} 1.000398
+iperf3_retransmits{port="5201",target="fixture"} 0
+iperf3_sent_bytes{port="5201",target="fixture"} 131072
+iperf3_sent_seconds{port="5201",target="fixture"} 1.000236
+iperf3_up{port="5201",target="fixture"} 1

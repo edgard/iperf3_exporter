@@ -1,0 +1,64 @@
+{
+  "start": {
+    "version": "iperf 3.22.1",
+    "test_start": {
+      "protocol": "UDP",
+      "reverse": 1
+    }
+  },
+  "end": {
+    "streams": [
+      {
+        "udp": {
+          "start": 0,
+          "end": 1.000399,
+          "seconds": 1.000399,
+          "bytes": 126000,
+          "bits_per_second": 1007597.9684106042,
+          "jitter_ms": 0.012256970294917909,
+          "lost_packets": 0,
+          "packets": 105,
+          "lost_percent": 0,
+          "out_of_order": 0,
+          "sender": false
+        }
+      }
+    ],
+    "sum": {
+      "start": 0,
+      "end": 1.000305,
+      "seconds": 1.000305,
+      "bytes": 126000,
+      "bits_per_second": 1007597.9684106042,
+      "jitter_ms": 0.012256970294917909,
+      "lost_packets": 0,
+      "packets": 105,
+      "lost_percent": 0,
+      "sender": false
+    },
+    "sum_sent": {
+      "start": 0,
+      "end": 1.000399,
+      "seconds": 1.000399,
+      "bytes": 126000,
+      "bits_per_second": 1007597.9684106042,
+      "jitter_ms": 0,
+      "lost_packets": 0,
+      "packets": 105,
+      "lost_percent": 0,
+      "sender": true
+    },
+    "sum_received": {
+      "start": 0,
+      "end": 1.000305,
+      "seconds": 1.000305,
+      "bytes": 126000,
+      "bits_per_second": 1007692.6537406091,
+      "jitter_ms": 0.012256970294917909,
+      "lost_packets": 0,
+      "packets": 105,
+      "lost_percent": 0,
+      "sender": false
+    }
+  }
+}

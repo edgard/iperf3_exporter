@@ -1,0 +1,35 @@
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: iperf3_up
+        values: '0 1 1 1'
+      - series: iperf3_received_seconds
+        values: '1 0 1 1'
+      - series: iperf3_received_bytes
+        values: '1250000 1250000 0 1250000'
+      - series: iperf3_sent_seconds
+        values: '1 0 1 1'
+      - series: iperf3_sent_bytes
+        values: '1250000 1250000 0 1250000'
+    promql_expr_test:
+      - expr: (iperf3_received_bytes * 8 / 1e6 / (iperf3_received_seconds > 0)) and (iperf3_up == 1)
+        eval_time: 3m
+        exp_samples:
+          - labels: '{}'
+            value: 10
+      - expr: (iperf3_sent_bytes * 8 / 1e6 / (iperf3_sent_seconds > 0)) and (iperf3_up == 1)
+        eval_time: 3m
+        exp_samples:
+          - labels: '{}'
+            value: 10
+      - expr: avg_over_time(((iperf3_received_bytes * 8 / 1e6 / (iperf3_received_seconds > 0)) and (iperf3_up == 1))[30m:1m])
+        eval_time: 3m
+        exp_samples:
+          - labels: '{}'
+            value: 5
+      - expr: avg_over_time(((iperf3_sent_bytes * 8 / 1e6 / (iperf3_sent_seconds > 0)) and (iperf3_up == 1))[30m:1m])
+        eval_time: 3m
+        exp_samples:
+          - labels: '{}'
+            value: 5

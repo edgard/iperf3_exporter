@@ -1,26 +1,18 @@
 // Copyright 2019 Edgard Castro
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-// http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: MIT
 
 // Package server provides the HTTP server for the iperf3 exporter.
 package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
-	_ "net/http/pprof"
-	"strconv"
+	"net/http/pprof"
+	"sync"
 	"time"
 
 	"github.com/edgard/iperf3_exporter/internal/collector"
@@ -33,247 +25,146 @@ import (
 	"github.com/prometheus/exporter-toolkit/web"
 )
 
-const (
-	// defaultTimeout is the default timeout for iperf3 tests when no timeout is configured.
-	defaultTimeout = 30.0
-	// timeoutOffset is the offset to subtract from the Prometheus scrape timeout.
-	// This ensures the exporter finishes slightly before Prometheus gives up,
-	// allowing for network delays and cleaner error handling.
-	timeoutOffset = 0.5
-)
-
-// Server represents the HTTP server for the iperf3 exporter.
 type Server struct {
-	config *config.Config
-	logger *slog.Logger
-	server *http.Server
+	config   *config.Config
+	logger   *slog.Logger
+	server   *http.Server
+	runner   iperf.Runner
+	duration prometheus.Summary
+	failures prometheus.Counter
+	slots    chan struct{}
+	cancel   context.CancelFunc
+	mu       sync.Mutex
+	closed   bool
+	active   sync.WaitGroup
 }
 
-// New creates a new Server.
-func New(cfg *config.Config) *Server {
-	return &Server{
-		config: cfg,
-		logger: cfg.Logger,
+func New(cfg *config.Config) *Server { return NewWithRunner(cfg, iperf.NewRunner(cfg.Logger)) }
+
+func NewWithRunner(cfg *config.Config, runner iperf.Runner) *Server {
+	s := &Server{
+		config: cfg, logger: cfg.Logger, runner: runner,
+		duration: prometheus.NewSummary(prometheus.SummaryOpts{Name: "iperf3_exporter_duration_seconds", Help: "Duration of collections by the iperf3 exporter."}),
+		failures: prometheus.NewCounter(prometheus.CounterOpts{Name: "iperf3_exporter_errors_total", Help: "Errors raised by the iperf3 exporter."}),
 	}
-}
-
-// Start starts the HTTP server.
-func (s *Server) Start() error {
-	// Register version and process collectors
-	prometheus.MustRegister(versioncollector.NewCollector("iperf3_exporter"))
-	prometheus.MustRegister(collectors.NewBuildInfoCollector())
-	prometheus.MustRegister(collector.IperfDuration)
-	prometheus.MustRegister(collector.IperfErrors)
-
-	// Create router
+	if cfg.MaxConcurrent > 0 {
+		s.slots = make(chan struct{}, cfg.MaxConcurrent)
+	}
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(
+		versioncollector.NewCollector("iperf3_exporter"),
+		collectors.NewBuildInfoCollector(),
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+		s.duration, s.failures,
+	)
 	mux := http.NewServeMux()
-
-	// Add middleware
-	var handler http.Handler = mux
-	handler = s.withLogging(handler)
-
-	// Register handlers
-	mux.Handle(s.config.MetricsPath, promhttp.Handler())
-	mux.HandleFunc(s.config.ProbePath, s.probeHandler)
+	mux.Handle(cfg.MetricsPath, promhttp.InstrumentMetricHandler(reg, promhttp.HandlerFor(reg, promhttp.HandlerOpts{})))
+	mux.HandleFunc(cfg.ProbePath, s.probeHandler)
 	mux.HandleFunc("/", s.indexHandler)
 	mux.HandleFunc("/health", s.healthHandler)
 	mux.HandleFunc("/ready", s.readyHandler)
-
-	// Register pprof handlers
-	mux.HandleFunc("/debug/pprof/", http.DefaultServeMux.ServeHTTP)
-	mux.HandleFunc("/debug/pprof/cmdline", http.DefaultServeMux.ServeHTTP)
-	mux.HandleFunc("/debug/pprof/profile", http.DefaultServeMux.ServeHTTP)
-	mux.HandleFunc("/debug/pprof/symbol", http.DefaultServeMux.ServeHTTP)
-	mux.HandleFunc("/debug/pprof/trace", http.DefaultServeMux.ServeHTTP)
-	mux.HandleFunc("/debug/pprof/heap", http.DefaultServeMux.ServeHTTP)
-
-	// Create HTTP server
-	s.server = &http.Server{
-		Handler:      handler,
-		ReadTimeout:  60 * time.Second,
-		WriteTimeout: 60 * time.Second,
-	}
-
-	// Start server using exporter-toolkit
-	if err := web.ListenAndServe(s.server, s.config.WebConfig, s.logger); err != nil {
-		return fmt.Errorf("error starting server: %w", err)
-	}
-
-	return nil
-}
-
-// Stop stops the HTTP server.
-func (s *Server) Stop(ctx context.Context) error {
-	s.logger.Info("Stopping iperf3 exporter")
-
-	return s.server.Shutdown(ctx)
-}
-
-// probeHandler handles requests to the /probe endpoint.
-func (s *Server) probeHandler(w http.ResponseWriter, r *http.Request) {
-	target := r.URL.Query().Get("target")
-	if target == "" {
-		http.Error(w, "'target' parameter must be specified", http.StatusBadRequest)
-		collector.IperfErrors.Inc()
-
-		return
-	}
-
-	var targetPort int
-
-	port := r.URL.Query().Get("port")
-	if port != "" {
-		var err error
-
-		targetPort, err = strconv.Atoi(port)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("'port' parameter must be an integer: %s", err), http.StatusBadRequest)
-			collector.IperfErrors.Inc()
-
-			return
-		}
-	}
-
-	if targetPort == 0 {
-		targetPort = 5201
-	}
-
-	var reverseMode bool
-
-	reverseParam := r.URL.Query().Get("reverse_mode")
-	if reverseParam != "" {
-		var err error
-
-		reverseMode, err = strconv.ParseBool(reverseParam)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("'reverse_mode' parameter must be true or false (boolean): %s", err), http.StatusBadRequest)
-			collector.IperfErrors.Inc()
-
-			return
-		}
-	}
-
-	var udpMode bool
-
-	udpModeParam := r.URL.Query().Get("udp_mode")
-	if udpModeParam != "" {
-		var err error
-
-		udpMode, err = strconv.ParseBool(udpModeParam)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("'udp_mode' parameter must be true or false (boolean): %s", err), http.StatusBadRequest)
-			collector.IperfErrors.Inc()
-
-			return
-		}
-	}
-
-	bitrate := r.URL.Query().Get("bitrate")
-	if bitrate != "" && !iperf.ValidateBitrate(bitrate) {
-		http.Error(w, "bitrate must provided as #[KMG][/#], target bitrate in bits/sec (0 for unlimited), (default 1 Mbit/sec for UDP, unlimited for TCP) (optional slash and packet count for burst mode)", http.StatusBadRequest)
-		collector.IperfErrors.Inc()
-
-		return
-	}
-
-	// Note: In UDP mode, iperf3 requires a bitrate (defaults to 1Mbps if not specified)
-	// Add a log message for clarity if udpMode is enabled but no bitrate specified
-	if udpMode && bitrate == "" {
-		s.logger.Info("UDP mode is enabled but no bitrate specified - iperf3 will use the default of 1Mbps")
-	}
-
-	var runPeriod time.Duration
-
-	period := r.URL.Query().Get("period")
-	if period != "" {
-		var err error
-
-		runPeriod, err = time.ParseDuration(period)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("'period' parameter must be a duration: %s", err), http.StatusBadRequest)
-			collector.IperfErrors.Inc()
-
-			return
-		}
-	}
-
-	if runPeriod.Seconds() == 0 {
-		runPeriod = time.Second * 5
-	}
-
-	bind := r.URL.Query().Get("bind")
-
-	// Determine the effective timeout for the iperf3 test.
-	// The timeout logic follows these rules:
-	// 1. Start with the Prometheus scrape timeout from the X-Prometheus-Scrape-Timeout-Seconds header
-	// 2. If no header is present, use the default timeout (30s)
-	// 3. Apply an offset to account for network delays
-	// 4. If --iperf3.timeout is configured, use it as an upper limit (minimum of the two values)
-	// This ensures the configured timeout can restrict but never extend the Prometheus timeout.
-	var timeoutSeconds float64
-
-	if v := r.Header.Get("X-Prometheus-Scrape-Timeout-Seconds"); v != "" {
-		var err error
-
-		timeoutSeconds, err = strconv.ParseFloat(v, 64)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to parse timeout from Prometheus header: %s", err), http.StatusInternalServerError)
-			collector.IperfErrors.Inc()
-
-			return
-		}
-	}
-
-	// Default to 30 seconds if no Prometheus header is present
-	if timeoutSeconds == 0 {
-		timeoutSeconds = defaultTimeout
-	}
-
-	// Subtract offset to ensure the exporter finishes before Prometheus gives up
-	maxTimeoutSeconds := timeoutSeconds - timeoutOffset
-
-	// Apply the configured timeout as an upper limit if set
-	// Use the minimum of the header timeout (minus offset) and the configured timeout
-	if s.config.Timeout.Seconds() > 0 && (s.config.Timeout.Seconds() < maxTimeoutSeconds || maxTimeoutSeconds < 0) {
-		timeoutSeconds = s.config.Timeout.Seconds()
-	} else if maxTimeoutSeconds > 0 {
-		timeoutSeconds = maxTimeoutSeconds
+	// Prevent a custom parent route (e.g. /debug/) from catching profile requests.
+	if !cfg.Profiling {
+		mux.HandleFunc("/debug/pprof", http.NotFound)
+		mux.HandleFunc("/debug/pprof/", http.NotFound)
 	} else {
-		// Fallback in case maxTimeoutSeconds is negative
-		timeoutSeconds = defaultTimeout
+		// Reserve the whole subtree for every method. Otherwise a POST can
+		// fall through to a user-configured /debug/ probe or telemetry route.
+		profiles := http.NewServeMux()
+		profiles.HandleFunc("GET /debug/pprof/", pprof.Index)
+		profiles.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
+		profiles.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
+		profiles.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
+		profiles.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
+		mux.Handle("/debug/pprof/", profiles)
 	}
-
-	// Ensure run period is less than timeout to avoid premature termination
-	if runPeriod.Seconds() >= timeoutSeconds {
-		runPeriod = time.Duration(timeoutSeconds*0.9) * time.Second
+	base, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.server = &http.Server{
+		Handler:      s.withLogging(mux),
+		ReadTimeout:  time.Minute,
+		WriteTimeout: writeTimeout(cfg.Timeout),
+		BaseContext:  func(net.Listener) context.Context { return base },
 	}
+	return s
+}
 
-	runTimeout := time.Duration(timeoutSeconds * float64(time.Second))
+func writeTimeout(timeout time.Duration) time.Duration {
+	const slack = 5 * time.Second
+	return max(time.Minute, min(timeout, time.Duration(1<<63-1)-slack)+slack)
+}
 
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.server.Handler.ServeHTTP(w, r) }
+
+func (s *Server) Start() error {
+	if s.serverClosed() {
+		return nil
+	}
+	err := web.ListenAndServe(s.server, s.config.WebConfig, s.logger)
+	if errors.Is(err, http.ErrServerClosed) && s.serverClosed() {
+		return nil
+	}
+	return err
+}
+
+func (s *Server) serverClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
+}
+
+func (s *Server) Stop(ctx context.Context) error {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	err := s.server.Shutdown(ctx)
+	s.cancel()
+	if err != nil {
+		_ = s.server.Close()
+	}
+	s.active.Wait()
+	return err
+}
+
+func (s *Server) probeHandler(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	registry := prometheus.NewRegistry()
-
-	// Create collector with probe configuration
-	probeConfig := collector.ProbeConfig{
-		Target:      target,
-		Port:        targetPort,
-		Period:      runPeriod,
-		Timeout:     runTimeout,
-		ReverseMode: reverseMode,
-		UDPMode:     udpMode,
-		Bitrate:     bitrate,
-		Bind:        bind,
+	cfg, err := parseProbe(r, start, s.config.Timeout)
+	if err != nil {
+		s.failures.Inc()
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		http.Error(w, "shutting down", http.StatusServiceUnavailable)
+		return
+	}
+	s.active.Add(1)
+	s.mu.Unlock()
+	defer s.active.Done()
+	if s.slots != nil {
+		select {
+		case s.slots <- struct{}{}:
+			defer func() { <-s.slots }()
+		default:
+			s.failures.Inc()
+			http.Error(w, "probe limit reached", http.StatusTooManyRequests)
+			return
+		}
+	}
+	ctx, cancel := context.WithDeadline(r.Context(), start.Add(cfg.Timeout))
+	defer cancel()
 
-	c := collector.NewCollector(probeConfig, s.logger)
-	registry.MustRegister(c)
-
-	// Delegate http serving to Prometheus client library, which will call collector.Collect.
-	h := promhttp.HandlerFor(registry, promhttp.HandlerOpts{})
-	h.ServeHTTP(w, r)
-
-	duration := time.Since(start).Seconds()
-	collector.IperfDuration.Observe(duration)
+	result := s.runner.Run(ctx, cfg)
+	if !result.Success {
+		s.failures.Inc()
+	}
+	s.duration.Observe(time.Since(start).Seconds())
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(collector.New(cfg, result))
+	promhttp.HandlerFor(reg, promhttp.HandlerOpts{}).ServeHTTP(w, r)
 }
 
 // indexHandler handles requests to the / endpoint using the exporter-toolkit landing page.

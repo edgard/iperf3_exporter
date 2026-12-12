@@ -1,15 +1,5 @@
 // Copyright 2019 Edgard Castro
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-// http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: MIT
 
 // Package main provides the entry point for the iperf3_exporter.
 package main
@@ -39,34 +29,31 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Create and start HTTP server
 	srv := server.New(cfg)
-
-	// Setup graceful shutdown
-	done := make(chan struct{})
-	go func() {
-		sigChan := make(chan os.Signal, 1)
-		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
-		sig := <-sigChan
-		cfg.Logger.Info("Received signal, shutting down gracefully", "signal", sig.String())
-
-		// Create a context with timeout for shutdown
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-
-		if err := srv.Stop(ctx); err != nil {
-			cfg.Logger.Error("HTTP server shutdown error", "err", err)
-		}
-
-		close(done)
-	}()
-
-	// Start the server
-	if err := srv.Start(); err != nil {
-		cfg.Logger.Error("HTTP server error", "err", err)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := serve(ctx, srv, 30*time.Second); err != nil {
+		cfg.Logger.Error("HTTP server failed", "err", err)
 		os.Exit(1)
 	}
-
-	<-done
 	cfg.Logger.Info("Server stopped gracefully")
+}
+
+func serve(ctx context.Context, srv *server.Server, grace time.Duration) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Start() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		drain, cancel := context.WithTimeout(context.Background(), grace)
+		defer cancel()
+		if err := srv.Stop(drain); err != nil {
+			return err
+		}
+		return <-done
+	}
 }

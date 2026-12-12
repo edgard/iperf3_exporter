@@ -1,0 +1,27 @@
+{
+  "start": {
+    "version": "iperf 3.11",
+    "test_start": {
+      "protocol": "TCP",
+      "reverse": 0
+    }
+  },
+  "end": {
+    "sum_sent": {
+      "start": 0,
+      "end": 1.000241,
+      "seconds": 1.000241,
+      "bytes": 131072,
+      "bits_per_second": 1048323.3540716688,
+      "sender": true
+    },
+    "sum_received": {
+      "start": 0,
+      "end": 1.000378,
+      "seconds": 1.000378,
+      "bytes": 131072,
+      "bits_per_second": 1048179.7880401209,
+      "sender": true
+    }
+  }
+}

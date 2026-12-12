@@ -1,19 +1,12 @@
 // Copyright 2019 Edgard Castro
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-// http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: MIT
 
 package config
 
 import (
+	"html"
+	"strconv"
+
 	"github.com/prometheus/common/version"
 	"github.com/prometheus/exporter-toolkit/web"
 )
@@ -34,10 +27,11 @@ func (c *Config) GetLandingConfig() web.LandingConfig {
 	}
 
 	// Add probe information
+	probe := html.EscapeString(c.ProbePath)
 	config.ExtraHTML = `
     <h2>Quick Start</h2>
     <p>To probe a target:</p>
-    <pre><a href="/probe?target=example.com">/probe?target=example.com</a></pre>
+    <pre><a href="` + probe + `?target=example.com">` + probe + `?target=example.com</a></pre>
 
     <h2>Probe Parameters</h2>
     <table>
@@ -73,22 +67,25 @@ func (c *Config) GetLandingConfig() web.LandingConfig {
         </tr>
         <tr>
             <td>period</td>
-            <td>Duration of the iperf3 test</td>
+            <td>Duration up to 24h, rounded to the nearest second (minimum 1s). Zero selects the default.</td>
             <td>5s</td>
         </tr>
+    <tr><td>bind</td><td>Local source address</td><td>automatic</td></tr>
     </table>
+    <p>The configured timeout caps the test. A scrape timeout header reserves 500ms for the response. The test must fit strictly inside the remaining budget.</p>
 
     <h2>Prometheus Configuration Example</h2>
     <pre>
 scrape_configs:
   - job_name: 'iperf3'
-    metrics_path: /probe
+    metrics_path: ` + html.EscapeString(strconv.Quote(c.ProbePath)) + `
     static_configs:
       - targets:
         - foo.server
         - bar.server
     params:
       port: ['5201']
+      # bind: ['192.0.2.1']
       # Optional: enable reverse mode
       # reverse_mode: ['true']
       # Optional: enable UDP mode
