@@ -1,0 +1,28 @@
+---
+name: Feature request
+description: Suggest an improvement and describe the problem it would solve.
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Remove credentials and private target addresses. [Report a vulnerability privately](https://github.com/edgard/iperf3_exporter/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe what you do today and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would you like to be able to do?
+      description: Give an example of how the change would help.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives (optional)
+      description: What else have you considered or tried?
