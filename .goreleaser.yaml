@@ -33,13 +33,9 @@ archives:
 checksum:
   name_template: 'sha256sums.txt'
 
-# Attach artifacts to the release created by release-please.
+# Release Please owns the draft. The workflow verifies all assets before publication.
 release:
-  mode: keep-existing
-  prerelease: auto
-  replace_existing_artifacts: false
-  preflight:
-    fail_on_error: true
+  disable: true
 
 dockers_v2:
   - &image

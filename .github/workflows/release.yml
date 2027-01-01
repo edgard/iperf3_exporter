@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: release-please
     outputs:
+      release_id: ${{ steps.release.outputs.id }}
       created: ${{ steps.release.outputs.release_created }}
       tag: ${{ steps.release.outputs.tag_name }}
       sha: ${{ steps.release.outputs.sha }}
@@ -35,6 +36,8 @@ jobs:
     env:
       GORELEASER_CURRENT_TAG: ${{ needs.release-please.outputs.tag }}
       GOTOOLCHAIN: local
+      RELEASE_ID: ${{ needs.release-please.outputs.release_id }}
+      RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -45,17 +48,10 @@ jobs:
           ref: ${{ needs.release-please.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the tagged commit and stop if assets already exist
+      - name: Check the protected tag and empty draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          test "$(git rev-parse "refs/tags/$GORELEASER_CURRENT_TAG^{commit}")" = "$(git rev-parse HEAD)"
-          test "$(gh release view "$GORELEASER_CURRENT_TAG" --json assets --jq '.assets | length')" = 0
-      - name: Reject stale retries before GoReleaser updates the GitHub release
-        if: ${{ !contains(needs.release-please.outputs.tag, '-') }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: test "$(gh release view --json tagName --jq .tagName)" = "$GORELEASER_CURRENT_TAG"
+        run: python3 .github/scripts/release.py check
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.27.5'
@@ -71,12 +67,19 @@ jobs:
         with:
           version: v2.20.6
           args: release --clean --skip=changelog
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Read the versioned index digest from GoReleaser
+      - name: Verify the versioned image before publishing
         id: index
         run: |
-          awk -v ref="ghcr.io/$GITHUB_REPOSITORY:$GORELEASER_CURRENT_TAG" '$2 == ref { print "digest=sha256:" $1 }' dist/digests.txt >> "$GITHUB_OUTPUT"
+          image="ghcr.io/$GITHUB_REPOSITORY:$GORELEASER_CURRENT_TAG"
+          digest=$(awk -v ref="$image" '$2 == ref { print "sha256:" $1 }' dist/digests.txt)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' |
+            jq -e --arg digest "$digest" '.digest == $digest and ([.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"])'
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Upload and verify the draft assets, then publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/release.py publish
 
   promote:
     needs: [release-please, goreleaser]
