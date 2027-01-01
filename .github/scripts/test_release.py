@@ -81,6 +81,15 @@ class PublicationTest(unittest.TestCase):
             self.uploaded.append({"name": path.name, "digest": digest, "state": "uploaded"})
         self.draft["assets"] = self.uploaded
 
+    def test_prepare_validates_without_publishing(self):
+        self.prepare("1.5.0")
+        release.main("prepare")
+        self.assertFalse(self.uploaded)
+        self.assertFalse(self.published)
+        Path("dist/sha256sums.txt").write_text("bad\n")
+        with self.assertRaises(ValueError):
+            release.main("prepare")
+
     def test_stable(self):
         self.prepare("1.5.0")
         release.main("publish")
@@ -172,6 +181,10 @@ class PublishedTest(unittest.TestCase):
                 (Path(cmd[cmd.index("--dir") + 1]) / name).write_bytes(data)
         elif cmd[:4] == ["gh", "release", "verify-asset", self.tag]:
             self.verified.append(cmd[4].name)
+        elif cmd[:3] == ["gh", "attestation", "verify"]:
+            self.assertEqual(cmd[cmd.index("--source-digest") + 1], self.sha)
+            self.assertIn(f"https://github.com/{release.REPO}/.github/workflows/release.yml@{release.REF}", cmd)
+            self.verified.append((cmd[3].name, cmd[-1]))
         else:
             self.assertEqual(cmd[:2], ["cosign", "verify-blob"])
             self.assertEqual(cmd[cmd.index("--certificate-github-workflow-sha") + 1], self.sha)
@@ -179,7 +192,9 @@ class PublishedTest(unittest.TestCase):
 
     def test_all_assets_and_signature_checked(self):
         release.verify_published(self.tag)
-        self.assertCountEqual(self.verified, [*self.files, "cosign"])
+        expected = [(name, predicate) for name in release.archives(self.tag)
+                    for predicate in ("https://slsa.dev/provenance/v1", "https://spdx.dev/Document/v2.3")]
+        self.assertCountEqual(self.verified, [*self.files, "cosign", *expected])
 
     def test_reject_invalid_publication_before_download(self):
         with patch.object(release.subprocess, "run") as run:

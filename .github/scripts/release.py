@@ -75,7 +75,7 @@ def verify_signature(directory, sha):
     ], check=True)
 
 
-def sign_assets(tag, sha):
+def validated_assets(tag):
     directory = Path("dist")
     if {p.name for p in directory.iterdir()} != {*archives(tag), MANIFEST}:
         raise ValueError("Unexpected build artifact set")
@@ -84,6 +84,13 @@ def sign_assets(tag, sha):
     if sums[MANIFEST] != os.environ["MANIFEST_SHA256"]:
         raise ValueError("Manifest differs from the build job")
     sums.update(check_archives(tag, directory))
+    return sums
+
+
+def sign_assets(tag, sha):
+    sums = validated_assets(tag)
+    directory = Path("dist")
+    manifest = directory / MANIFEST
     subprocess.run(["cosign", "sign-blob", "--yes", "--bundle", directory / BUNDLE, manifest], check=True)
     verify_signature(directory, sha)
     sums[BUNDLE] = digest(directory / BUNDLE)
@@ -109,6 +116,13 @@ def verify_published(tag):
             subprocess.run(["gh", "release", "verify-asset", tag, directory / name, "-R", REPO], check=True)
         verify_signature(directory, sha)
         check_archives(tag, directory)
+        for name in archives(tag):
+            for predicate in ("https://slsa.dev/provenance/v1", "https://spdx.dev/Document/v2.3"):
+                subprocess.run([
+                    "gh", "attestation", "verify", directory / name, "--repo", REPO,
+                    "--cert-identity", f"https://github.com/{REPO}/.github/workflows/release.yml@{REF}",
+                    "--source-digest", sha, "--predicate-type", predicate,
+                ], check=True)
     print(f"Verified {REPO} {tag} at {sha} ({len(names)} assets)")
 
 
@@ -128,8 +142,11 @@ def main(mode):
     check_draft(release_id, tag, sha, {})
     if mode == "check":
         return
+    if mode == "prepare":
+        validated_assets(tag)
+        return
     if mode != "publish":
-        raise ValueError("Expected check or publish")
+        raise ValueError("Expected check, prepare or publish")
 
     expected = sign_assets(tag, sha)
     subprocess.run(
@@ -155,7 +172,7 @@ def main(mode):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "verify":
         verify_published(sys.argv[2])
-    elif sys.argv[1:] in (["check"], ["publish"]):
+    elif sys.argv[1:] in (["check"], ["prepare"], ["publish"]):
         main(sys.argv[1])
     else:
-        sys.exit("Expected check, publish or verify TAG")
+        sys.exit("Expected check, prepare, publish or verify TAG")

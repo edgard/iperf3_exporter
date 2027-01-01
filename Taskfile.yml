@@ -1,0 +1,40 @@
+---
+version: '3'
+tasks:
+  default:
+    cmds: [task --list]
+
+  setup:
+    desc: Download locked Go modules
+    cmds: [go mod download]
+  fmt:
+    desc: Format Go sources
+    cmds: [go fmt ./...]
+  lint:
+    desc: Verify Go dependencies, formatting and vet diagnostics
+    cmds:
+      - go mod verify
+      - go mod tidy -diff
+      - test -z "$(gofmt -l cmd internal)"
+      - make vet
+  test:
+    desc: Build and run Go tests with the race detector
+    cmds:
+      - go build ./...
+      - go test -race -coverpkg=./... ./...
+  test:release:
+    desc: Exercise release safeguards offline
+    cmds: [python3 -B -m unittest discover -s .github/scripts]
+  check:
+    desc: Run local lint, Go and release checks
+    cmds:
+      - task: lint
+      - make lint
+      - task: test
+      - task: test:release
+  build:
+    desc: Build the exporter
+    cmds: [make build]
+  clean:
+    desc: Remove the local binary and dist directory
+    cmds: [make clean]

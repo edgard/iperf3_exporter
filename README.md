@@ -31,6 +31,11 @@ if [ "$version" != 1.4.0 ]; then
   curl -fsSLO "$base/sha256sums.txt.sigstore.json"
   gh release verify-asset "$version" "$stem.tar.gz" --repo edgard/iperf3_exporter
   commit=$(gh api "repos/edgard/iperf3_exporter/commits/$version" --jq .sha)
+  for predicate in https://slsa.dev/provenance/v1 https://spdx.dev/Document/v2.3; do
+    gh attestation verify "$stem.tar.gz" --repo edgard/iperf3_exporter --source-digest "$commit" \
+      --cert-identity https://github.com/edgard/iperf3_exporter/.github/workflows/release.yml@refs/heads/master \
+      --predicate-type "$predicate"
+  done
   cosign verify-blob --bundle sha256sums.txt.sigstore.json \
     --certificate-identity https://github.com/edgard/iperf3_exporter/.github/workflows/release.yml@refs/heads/master \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
@@ -48,7 +53,29 @@ Start the exporter for a local Prometheus instance.
 "$HOME/.local/bin/iperf3_exporter" --web.listen-address=127.0.0.1:9579 --no-web.enable-pprof
 ```
 
+The SPDX inventory covers the source modules in `go.mod`. It excludes the
+container base system and can include packages omitted by the compiler.
+Use `--format json` on the SPDX check to inspect the verified inventory.
+
 ### Docker
+
+For releases after 1.4.0, use the release version and commit from the
+verified archive above. With Docker Buildx and Cosign installed, verify
+the multi-platform index and run the verified digest.
+
+```bash
+set -eu
+image=ghcr.io/edgard/iperf3_exporter
+digest=$(docker buildx imagetools inspect "$image:$version" --format '{{json .Manifest}}' | jq -er .digest)
+identity=https://github.com/edgard/iperf3_exporter/.github/workflows/release.yml@refs/heads/master
+cosign verify --certificate-identity "$identity" --certificate-github-workflow-sha "$commit" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image@$digest"
+gh attestation verify "oci://$image@$digest" --repo edgard/iperf3_exporter \
+  --cert-identity "$identity" --source-digest "$commit"
+docker pull "$image@$digest"
+```
+
+Sign in to GHCR first if the CLI requests registry authentication.
 
 The Linux image includes `iperf3` and supports amd64 and arm64. Use `ghcr.io/edgard/iperf3_exporter` (with an underscore) when migrating from the old `iperf3-exporter` image. Replace `latest` with a release tag to pin a version.
 
@@ -362,18 +389,24 @@ Linux archives and pushes the versioned multi-architecture image. The build
 checks the image index, records the checksum manifest digest and stages the
 archives and manifest for seven days.
 
-A separate job checks those files against the build digest, signs
+A dedicated job signs and verifies the index digest and attests its provenance.
+The publish job validates the staged files, attests their build provenance and
+SPDX source inventory, rechecks those files against the build digest, signs
 `sha256sums.txt` with keyless Cosign and verifies `sha256sums.txt.sigstore.json`.
 It checks all four uploaded digests before publishing. A read-only job then
 checks immutability, the tag, GitHub's attestations for every asset, the
-signature and both archive checksums. Only after verification do stable releases
+signature, archive checksums and both attestation types. The promotion job
+rechecks the index signature against the release workflow and commit.
+Only after verification do stable releases
 move the major, minor and `latest` aliases to the verified image digest.
 Prereleases never move them.
 
 If a job fails, inspect the original run, draft ID, tag and commit. Stop on a
 commit mismatch. For a partial upload, verify ownership and remove only those
 draft assets before retrying. Keep the draft and protected tag. Rerun the build
-if its staged files have expired.
+if its staged files have expired. On image signature or attestation failure,
+check the run digest against the registry before retrying the failed job.
+Never move aliases manually to work around a failed check.
 
 After publication, rerun only failed verification or promotion jobs. To repeat
 the read-only check from a checkout, use `python3 -B .github/scripts/release.py verify TAG`
