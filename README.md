@@ -12,7 +12,12 @@ Scrape `/metrics` for exporter telemetry without starting a test. Restrict acces
 
 Install `iperf3` on the exporter's `PATH`. Use iPerf3 3.11 or newer for separate UDP sender and receiver results. The oldest tested client is 3.10.
 
-Run these commands in an empty directory on Linux. They use `curl` and `jq` to select the [latest release](https://github.com/edgard/iperf3_exporter/releases/latest). To pin a release, replace the `version` assignment with a tag such as `version=1.4.0`.
+Run these commands in an empty directory on Linux. They use `curl` and `jq` to select the [latest release](https://github.com/edgard/iperf3_exporter/releases/latest). To pin a release, replace the `version` assignment with a tag from `1.4.0` onward.
+
+The `1.4.0` release has unsigned checksums only. For newer releases,
+install GitHub CLI and Cosign. Verify GitHub's attestation and the signature
+from the release workflow before extracting the archive. Stop if either check
+fails or a file is missing.
 
 ```bash
 set -eu
@@ -22,18 +27,19 @@ base=https://github.com/edgard/iperf3_exporter/releases/download/$version
 stem=iperf3_exporter-$version-linux-$arch
 curl -fsSLO "$base/$stem.tar.gz"
 curl -fsSLO "$base/sha256sums.txt"
+if [ "$version" != 1.4.0 ]; then
+  curl -fsSLO "$base/sha256sums.txt.sigstore.json"
+  gh release verify-asset "$version" "$stem.tar.gz" --repo edgard/iperf3_exporter
+  commit=$(gh api "repos/edgard/iperf3_exporter/commits/$version" --jq .sha)
+  cosign verify-blob --bundle sha256sums.txt.sigstore.json \
+    --certificate-identity https://github.com/edgard/iperf3_exporter/.github/workflows/release.yml@refs/heads/master \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-github-workflow-sha "${commit:?Missing release commit}" sha256sums.txt
+fi
 awk -v file="$stem.tar.gz" '$2 == file' sha256sums.txt | sha256sum -c -
 tar -xzf "$stem.tar.gz"
 install -Dm755 "$stem/iperf3_exporter" "$HOME/.local/bin/iperf3_exporter"
 "$HOME/.local/bin/iperf3_exporter" --version
-```
-
-For releases marked **Immutable** on GitHub, you can also verify the downloaded
-archive against GitHub's attestation before extracting it. Earlier releases,
-including `1.4.0`, predate this protection.
-
-```bash
-gh release verify-asset "$version" "$stem.tar.gz" --repo edgard/iperf3_exporter
 ```
 
 Start the exporter for a local Prometheus instance.
@@ -351,15 +357,25 @@ Released under the [MIT License](LICENSE). See [NOTICE](NOTICE) for attribution.
 
 The [release workflow](.github/workflows/release.yml) runs on `master`.
 Release Please creates the version tag and a draft with the release notes.
-GoReleaser builds the archives and pushes versioned images. The workflow
-checks the multi-architecture index, uploads both Linux archives and
-`sha256sums.txt`, and compares all three uploaded digests with local files.
-Only then does it publish the draft. Stable aliases move after publication.
-Prereleases never update those aliases.
+The tag, checkout and triggering commit must match. GoReleaser builds both
+Linux archives and pushes the versioned multi-architecture image. The build
+checks the image index, records the checksum manifest digest and stages the
+archives and manifest for seven days.
 
-For a failed build, inspect the draft ID, tag and commit from the original run.
-If the draft has partial uploads, verify ownership and remove only those
-draft assets before rerunning failed jobs. Keep the draft and protected tag.
-If publication succeeded, verify the release with
-`gh release verify TAG --repo edgard/iperf3_exporter` using the published tag.
-Retry only failed promotion jobs. Correct published files in a new version.
+A separate job checks those files against the build digest, signs
+`sha256sums.txt` with keyless Cosign and verifies `sha256sums.txt.sigstore.json`.
+It checks all four uploaded digests before publishing. A read-only job then
+checks immutability, the tag, GitHub's attestations for every asset, the
+signature and both archive checksums. Only after verification do stable releases
+move the major, minor and `latest` aliases to the verified image digest.
+Prereleases never move them.
+
+If a job fails, inspect the original run, draft ID, tag and commit. Stop on a
+commit mismatch. For a partial upload, verify ownership and remove only those
+draft assets before retrying. Keep the draft and protected tag. Rerun the build
+if its staged files have expired.
+
+After publication, rerun only failed verification or promotion jobs. To repeat
+the read-only check from a checkout, use `python3 -B .github/scripts/release.py verify TAG`
+with the published tag, GitHub CLI and Cosign. If GitHub's attestation is still
+pending, retry verification later. Correct published files in a new version.
