@@ -1,22 +1,29 @@
-name: CI
+---
+name: Pull Request
+
 on:
   pull_request:
-    branches: [master]
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: pull-request-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   lint:
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           fetch-depth: 2
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
@@ -35,6 +42,7 @@ jobs:
           jq -se 'map(.["."] | split(".")[0]) | first == last' "$RUNNER_TEMP/base.json" .release-please-manifest.json
 
   go-tests:
+    timeout-minutes: 20
     name: test (${{ matrix.go }})
     runs-on: ubuntu-latest
     strategy:
@@ -44,6 +52,8 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: ${{ matrix.go == 'minimum' && 'go.mod' || '' }}
@@ -59,6 +69,7 @@ jobs:
 
   # Branch protection requires a single "test" check across Go versions.
   test:
+    timeout-minutes: 5
     needs: go-tests
     if: always()
     runs-on: ubuntu-latest
@@ -66,10 +77,12 @@ jobs:
       - run: test "${{ needs.go-tests.result }}" = success
 
   build:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
@@ -95,7 +108,26 @@ jobs:
           done
 
   dependency-review:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
+
+  quality-gate:
+    name: Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs:
+      - lint
+      - test
+      - build
+      - dependency-review
+    if: ${{ always() }}
+    steps:
+      - name: Check Job Results
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$JOB_RESULTS"
