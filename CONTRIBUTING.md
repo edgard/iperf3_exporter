@@ -29,18 +29,18 @@ include an example of the previous and proposed output using sample labels.
 ## Developer commands
 
 Install [Task](https://taskfile.dev/installation/) (`brew install go-task` on macOS).
-Run `task setup` and `task check` for Go, lint and offline release tests. CI also runs vulnerability, fuzz, cross-build and container checks. The existing Make targets remain available.
+Run `task setup` to fetch Go modules. Install the [CI linter version](README.md#development-prerequisites)
+and Python 3, then run `task check` to check dependencies, lint, run Go
+tests with the race detector and test the release scripts offline.
+CI also runs vulnerability, fuzz, cross-build and container checks.
 Use `task --list` for the available commands.
 
 ## Check your change
 
-Run these commands from the repository root for Go changes.
-
-```sh
-make test
-make vet
-make lint
-```
+Use `task fmt` to format Go code and review the diff before committing.
+For focused checks, use `task lint` for module consistency, formatting and
+vet, `make lint` for golangci-lint, `task test` for Go or `task test:release`
+for the release scripts. The existing Make targets remain available.
 
 See [Building and testing](README.md#building-and-testing) for the container
 and Prometheus checks. For release tooling, run
