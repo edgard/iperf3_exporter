@@ -28,6 +28,14 @@ install -Dm755 "$stem/iperf3_exporter" "$HOME/.local/bin/iperf3_exporter"
 "$HOME/.local/bin/iperf3_exporter" --version
 ```
 
+For releases marked **Immutable** on GitHub, you can also verify the downloaded
+archive against GitHub's attestation before extracting it. Earlier releases,
+including `1.4.0`, predate this protection.
+
+```bash
+gh release verify-asset "$version" "$stem.tar.gz" --repo edgard/iperf3_exporter
+```
+
 Start the exporter for a local Prometheus instance.
 
 ```bash
@@ -336,3 +344,20 @@ bash tests/e2e/container.sh iperf3-local:dev "$(go env GOARCH)"
 ## License
 
 Released under the [MIT License](LICENSE). See [NOTICE](NOTICE) for attribution.
+
+## Publishing releases
+
+The [release workflow](.github/workflows/release.yml) runs on `master`.
+Release Please creates the version tag and a draft with the release notes.
+GoReleaser builds the archives and pushes versioned images. The workflow
+checks the multi-architecture index, uploads both Linux archives and
+`sha256sums.txt`, and compares all three uploaded digests with local files.
+Only then does it publish the draft. Stable aliases move after publication.
+Prereleases never update those aliases.
+
+For a failed build, inspect the draft ID, tag and commit from the original run.
+If the draft has partial uploads, verify ownership and remove only those
+draft assets before rerunning failed jobs. Keep the draft and protected tag.
+If publication succeeded, verify the release with
+`gh release verify TAG --repo edgard/iperf3_exporter` using the published tag.
+Retry only failed promotion jobs. Correct published files in a new version.

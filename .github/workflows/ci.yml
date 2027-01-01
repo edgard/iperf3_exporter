@@ -33,6 +33,8 @@ jobs:
           version: v2.16.0
       - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
       - run: govulncheck ./...
+      - name: Test release safeguards offline
+        run: python3 -B -m unittest discover -s .github/scripts
       - name: Require compatibility review for a major release
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
