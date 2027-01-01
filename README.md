@@ -254,6 +254,8 @@ avg_over_time(((iperf3_sent_bytes * 8 / 1e6 / (iperf3_sent_seconds > 0)) and (ip
 
 ## Contributing
 
+See the [contribution guide](CONTRIBUTING.md) for pull requests and the [security policy](SECURITY.md) for private reports.
+
 Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages and pull request titles. Release Please uses the squash commit on `master` to determine the next version and generate the changelog.
 
 - `feat: add support for UDP tests`
