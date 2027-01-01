@@ -3,6 +3,7 @@ name: Pull Request
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -27,12 +28,15 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.27.5'
-      - run: go mod verify && go mod tidy -diff && go vet ./...
+      - uses: edgard/.github/.github/actions/setup-task@b1674931983a53bc6115d69407801f4a087d8391 # master
+      - run: task lint
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.16.0
       - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
       - run: govulncheck ./...
+      - name: Test release safeguards offline
+        run: task test:release
       - name: Require compatibility review for a major release
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -57,7 +61,8 @@ jobs:
         with:
           go-version-file: ${{ matrix.go == 'minimum' && 'go.mod' || '' }}
           go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
-      - run: go version && go build ./... && go test -race -coverpkg=./... ./...
+      - uses: edgard/.github/.github/actions/setup-task@b1674931983a53bc6115d69407801f4a087d8391 # master
+      - run: go version && task test
       - if: matrix.go == 'stable'
         run: |
           go test ./internal/server -fuzz=FuzzQuery -fuzztime=10s
@@ -86,6 +91,7 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.27.5'
+          cache: false
       - name: Cross-compile Windows command and tests
         env:
           GOOS: windows
@@ -106,15 +112,8 @@ jobs:
             bash tests/e2e/container.sh "iperf-verify:$arch" "$arch"
           done
 
-  dependency-review:
-    name: Dependency Review
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-scopes: runtime, development, unknown
-          retry-on-snapshot-warnings: true
+  shared:
+    uses: edgard/.github/.github/workflows/pr-checks.yml@b1674931983a53bc6115d69407801f4a087d8391 # master
 
   quality-gate:
     name: Quality Gate
@@ -124,7 +123,7 @@ jobs:
       - lint
       - test
       - build
-      - dependency-review
+      - shared
     if: ${{ always() }}
     steps:
       - name: Check Job Results
