@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   group: pull-request-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -21,7 +20,7 @@ jobs:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -51,7 +50,7 @@ jobs:
     env:
       GOTOOLCHAIN: local
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
@@ -67,7 +66,7 @@ jobs:
           go build -o "$RUNNER_TEMP/exporter" ./cmd/iperf3_exporter
           /usr/bin/python3 tests/e2e/lifecycle.py "$RUNNER_TEMP/exporter"
 
-  # Branch protection requires a single "test" check across Go versions.
+  # Aggregate the Go matrix for Quality Gate.
   test:
     timeout-minutes: 5
     needs: go-tests
@@ -80,7 +79,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -108,13 +107,14 @@ jobs:
           done
 
   dependency-review:
-    timeout-minutes: 10
+    name: Dependency Review
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
-          persist-credentials: false
-      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
+          fail-on-scopes: runtime, development, unknown
+          retry-on-snapshot-warnings: true
 
   quality-gate:
     name: Quality Gate
