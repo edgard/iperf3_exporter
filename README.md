@@ -398,7 +398,14 @@ if its staged files have expired. On image signature or attestation failure,
 check the run digest against the registry before retrying the failed job.
 Never move aliases manually to work around a failed check.
 
-After publication, rerun only failed verification or promotion jobs. To repeat
-the read-only check from a checkout, use `python3 -B .github/scripts/release.py verify TAG`
-with the published tag, GitHub CLI and Cosign. If GitHub's attestation is still
-pending, retry verification later. Correct published files in a new version.
+After publication, rerun only failed verification or promotion jobs. Repeat
+the read-only archive check from a checkout with Task, Python 3, GitHub CLI
+and Cosign. Set `TAG` to the published tag without a leading `v`. This check
+requires an immutable release with signed checksums.
+
+```sh
+task release:verify TAG="$TAG"
+```
+
+If GitHub's attestation is still pending, retry verification later.
+Correct published files in a new version.
