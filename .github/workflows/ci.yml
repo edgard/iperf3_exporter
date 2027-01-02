@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.27.5'
-      - uses: edgard/.github/.github/actions/setup-task@f4fd5a9836e980e373717308b35cecd604b7f7ca # master
+      - uses: edgard/.github/.github/actions/setup-task@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
       - run: task lint
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -61,7 +61,7 @@ jobs:
         with:
           go-version-file: ${{ matrix.go == 'minimum' && 'go.mod' || '' }}
           go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
-      - uses: edgard/.github/.github/actions/setup-task@f4fd5a9836e980e373717308b35cecd604b7f7ca # master
+      - uses: edgard/.github/.github/actions/setup-task@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
       - run: go version && task test
       - if: matrix.go == 'stable'
         run: |
@@ -113,7 +113,7 @@ jobs:
           done
 
   shared:
-    uses: edgard/.github/.github/workflows/pr-checks.yml@f4fd5a9836e980e373717308b35cecd604b7f7ca # master
+    uses: edgard/.github/.github/workflows/pr-checks.yml@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
 
   quality-gate:
     name: Quality Gate
@@ -126,6 +126,6 @@ jobs:
       - shared
     if: ${{ always() }}
     steps:
-      - uses: edgard/.github/.github/actions/quality-gate@f4fd5a9836e980e373717308b35cecd604b7f7ca # master
+      - uses: edgard/.github/.github/actions/quality-gate@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
         with:
           results: ${{ toJSON(needs) }}
