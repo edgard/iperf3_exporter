@@ -131,7 +131,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: edgard/.github/.github/actions/setup-cosign@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
       - name: Sign the verified multi-platform index
         run: |
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -172,7 +172,7 @@ jobs:
           artifact-ids: ${{ needs.goreleaser.outputs.artifact }}
           merge-multiple: true
           path: dist
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: edgard/.github/.github/actions/setup-cosign@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
       - name: Validate release files before attestation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -181,7 +181,7 @@ jobs:
           RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
           GORELEASER_CURRENT_TAG: ${{ needs.release-please.outputs.tag }}
         run: python3 -B .github/scripts/release.py prepare
-      - uses: edgard/.github/.github/actions/attest-release@f4fd5a9836e980e373717308b35cecd604b7f7ca # master
+      - uses: edgard/.github/.github/actions/attest-release@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
         with:
           dependencies: go.mod
           checksums: dist/sha256sums.txt
@@ -207,7 +207,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: /.github/scripts/release.py
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: edgard/.github/.github/actions/setup-cosign@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
       - name: Verify immutable release and signed archives
         env:
           GH_TOKEN: ${{ github.token }}
@@ -232,7 +232,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: edgard/.github/.github/actions/setup-cosign@df30346a9a707ff244b52a5b4708cc7f12bc98b1 # master
       - name: Verify the latest release and published index
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
