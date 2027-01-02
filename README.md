@@ -334,9 +334,9 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) for commit mess
 
 ### Building and Testing
 
-With Task, Python 3 and the prerequisites above, run `task setup` to download
+With Task, ShellCheck, Python 3 and the prerequisites above, run `task setup` to download
 modules, then `task fmt` and `task check`. Review the diff before committing.
-Use `task lint` for module consistency, formatting and vet, `make lint` for
+Use `task lint` for ShellCheck, module consistency, formatting and vet, `make lint` for
 golangci-lint, `task test` for Go race tests and `task test:release` for the
 offline release tests. CI also checks vulnerabilities, fuzzing, cross-builds
 and containers.

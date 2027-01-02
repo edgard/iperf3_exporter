@@ -29,7 +29,7 @@ done
 curl -fsS --max-time 15 "$base/probe?target=127.0.0.1&period=3s&bitrate=1M" > "$work/final" &
 request=$!
 active=false
-for i in {1..30}; do
+for _ in {1..30}; do
   if docker exec "$id" sh -c 'ps w | grep -q "[i]perf3 -J"'; then
     active=true
     break
