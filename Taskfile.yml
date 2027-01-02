@@ -11,8 +11,9 @@ tasks:
     desc: Format Go sources
     cmds: [go fmt ./...]
   lint:
-    desc: Verify Go dependencies, formatting and vet diagnostics
+    desc: Check the container script, Go dependencies, formatting and vet diagnostics
     cmds:
+      - shellcheck tests/e2e/container.sh
       - go mod verify
       - go mod tidy -diff
       - test -z "$(gofmt -l cmd internal)"
