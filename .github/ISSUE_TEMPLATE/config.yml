@@ -1,6 +1,0 @@
----
-blank_issues_enabled: true
-contact_links:
-  - name: Report a vulnerability privately
-    url: https://github.com/edgard/iperf3_exporter/security/advisories/new
-    about: Send security reports directly to the maintainer.

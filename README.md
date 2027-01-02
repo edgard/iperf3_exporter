@@ -287,7 +287,15 @@ avg_over_time(((iperf3_sent_bytes * 8 / 1e6 / (iperf3_sent_seconds > 0)) and (ip
 
 ## Contributing
 
-See the [contribution guide](CONTRIBUTING.md) for pull requests and the [security policy](SECURITY.md) for private reports.
+Follow the [shared contribution guide](https://github.com/edgard/.github/blob/master/CONTRIBUTING.md) and [security policy](https://github.com/edgard/.github/blob/master/SECURITY.md).
+[Report a vulnerability privately](https://github.com/edgard/iperf3_exporter/security/advisories/new).
+Use a local test endpoint and synthetic metrics. Replace private targets,
+credentials, authorization headers and identifying metric labels with
+placeholders.
+
+Describe changes to probes, metric names, labels and configuration. Run a local
+iPerf3 server for probe tests and include before and after examples with sample
+labels when metrics change.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages and pull request titles. Release Please uses the squash commit on `master` to determine the next version and generate the changelog.
 
@@ -325,6 +333,13 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) for commit mess
 ```
 
 ### Building and Testing
+
+With Task, Python 3 and the prerequisites above, run `task setup` to download
+modules, then `task fmt` and `task check`. Review the diff before committing.
+Use `task lint` for module consistency, formatting and vet, `make lint` for
+golangci-lint, `task test` for Go race tests and `task test:release` for the
+offline release tests. CI also checks vulnerabilities, fuzzing, cross-builds
+and containers.
 
 Run these Makefile targets from the repository root.
 
