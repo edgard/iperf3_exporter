@@ -88,12 +88,13 @@ This publishes the exporter on the Docker host's loopback interface. Probe targe
 
 ### Building from source
 
-Use Go 1.26.0 or newer and install `iperf3` on your `PATH`.
+Install Go 1.26.0 or newer, [Task](https://taskfile.dev/installation/) and `iperf3` on your `PATH`.
 
 ```bash
 git clone https://github.com/edgard/iperf3_exporter.git
 cd iperf3_exporter
-go build -o iperf3_exporter ./cmd/iperf3_exporter
+task setup
+task build
 ./iperf3_exporter --web.listen-address=127.0.0.1:9579 --no-web.enable-pprof
 ```
 
@@ -306,7 +307,7 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) for commit mess
 
 ### Development Prerequisites
 
-- Go 1.26.0 or higher
+- Go 1.26.0 or higher, [Task](https://taskfile.dev/installation/), ShellCheck and Python 3
 - For linting, use the CI version of golangci-lint (v2.16.0), built with Go at least as new as your toolchain.
 - For container checks, use Docker with Buildx and support for the target architecture.
 - iperf3 installed on your system
@@ -328,66 +329,40 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) for commit mess
 │   └── workflows/           # GitHub Actions workflows
 ├── .goreleaser.yaml         # GoReleaser configuration
 ├── Dockerfile               # Multi-arch Docker build configuration
+├── Taskfile.yml             # Development, checks and builds
 ├── go.mod                   # Go module definition
 └── README.md                # This file
 ```
 
 ### Building and Testing
 
-With Task, ShellCheck, Python 3 and the prerequisites above, run `task setup` to download
-modules, then `task fmt` and `task check`. Review the diff before committing.
-Use `task lint` for ShellCheck, module consistency, formatting and vet, `make lint` for
-golangci-lint, `task test` for Go race tests and `task test:release` for the
-offline release tests. CI also checks vulnerabilities, fuzzing, cross-builds
-and containers.
+Run `task setup` from the repository root to download modules. Before
+committing, run `task fmt` and `task check`, then review the diff.
+Use `task --list` to see all available commands.
 
-Run these Makefile targets from the repository root.
+| Command | Result |
+| --- | --- |
+| `task lint` | Check shell scripts, modules and formatting, then run Go vet and golangci-lint |
+| `task test` | Build and run Go tests with the race detector |
+| `task test:release` | Test release safeguards offline |
+| `task check` | Run lint and both test suites |
+| `task build` | Build `./iperf3_exporter` with version and revision metadata |
+| `task all` | Tidy modules, run generators, check and build |
+| `task clean` | Remove the binary and `dist/` |
 
-```bash
-# Build the binary
-make build
-
-# Run the Go test suite
-make test
-
-# Complete development workflow (run mod, generate, lint, vet, tests and build)
-make all
-
-# Tidy and download dependencies
-make mod
-
-# Run linting
-make lint
-
-# Run go vet
-make vet
-
-# Generate code (if any generators are configured)
-make generate
-
-# Build Docker image for local development
-make docker
-
-# See all available commands
-make help
-```
-
-You can also build and test directly with Go.
-
-```bash
-# Build manually
-go build -o iperf3_exporter ./cmd/iperf3_exporter
-
-# Run tests
-go test ./...
-```
+Use `task mod`, `task generate` or `task vet` to run those steps individually.
+CI uses `task lint:base` with its pinned golangci-lint action. It also checks
+vulnerabilities, fuzzing, cross-builds and containers.
 
 Run `promtool test rules tests/bandwidth.yml` to verify the bandwidth queries.
 
-To test the container on an amd64 or arm64 host, build a local image and run the end-to-end checks.
+Run `task docker` to build and load a local Linux image. By default it uses
+`go env GOARCH`, the image name `ghcr.io/edgard/iperf3_exporter` and a version
+from Git. Override `ARCH`, `IMAGE` or `VERSION` as needed. To test the container
+on an amd64 or arm64 host, run the following commands.
 
 ```bash
-make docker IMAGE=iperf3-local VERSION=dev
+task docker IMAGE=iperf3-local VERSION=dev
 bash tests/e2e/container.sh iperf3-local:dev "$(go env GOARCH)"
 ```
 

@@ -29,7 +29,7 @@ jobs:
         with:
           go-version: '1.27.5'
       - uses: edgard/.github/.github/actions/setup-task@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
-      - run: task lint
+      - run: task lint:base
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16.0
@@ -68,8 +68,8 @@ jobs:
           go test ./internal/server -fuzz=FuzzQuery -fuzztime=10s
           go test ./internal/iperf -fuzz=FuzzDecode -fuzztime=10s
           sudo apt-get update && sudo apt-get install -y python3-yaml
-          go build -o "$RUNNER_TEMP/exporter" ./cmd/iperf3_exporter
-          /usr/bin/python3 tests/e2e/lifecycle.py "$RUNNER_TEMP/exporter"
+          task build
+          /usr/bin/python3 tests/e2e/lifecycle.py "$GITHUB_WORKSPACE/iperf3_exporter"
 
   # Aggregate the Go matrix for Quality Gate.
   test:
@@ -92,6 +92,7 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - uses: edgard/.github/.github/actions/setup-task@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
       - name: Cross-compile Windows command and tests
         env:
           GOOS: windows
@@ -108,7 +109,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - run: |
           for arch in amd64 arm64; do
-            make docker ARCH="$arch" IMAGE=iperf-verify VERSION="$arch"
+            task docker ARCH="$arch" IMAGE=iperf-verify VERSION="$arch"
             bash tests/e2e/container.sh "iperf-verify:$arch" "$arch"
           done
 

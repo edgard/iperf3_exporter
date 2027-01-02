@@ -1,5 +1,6 @@
 ---
 version: '3'
+
 tasks:
   default:
     cmds: [task --list]
@@ -7,35 +8,115 @@ tasks:
   setup:
     desc: Download locked Go modules
     cmds: [go mod download]
+
   fmt:
     desc: Format Go sources
     cmds: [go fmt ./...]
-  lint:
+
+  vet:
+    desc: Run Go vet
+    cmds: [go vet ./...]
+
+  lint:base:
     desc: Check the container script, Go dependencies, formatting and vet diagnostics
     cmds:
       - shellcheck tests/e2e/container.sh
       - go mod verify
       - go mod tidy -diff
       - test -z "$(gofmt -l cmd internal)"
-      - make vet
+      - task: vet
+
+  lint:
+    desc: Run the base checks and golangci-lint
+    cmds:
+      - task: lint:base
+      - golangci-lint run
+
   test:
     desc: Build and run Go tests with the race detector
     cmds:
       - go build ./...
       - go test -race -coverpkg=./... ./...
+
   test:release:
     desc: Exercise release safeguards offline
     cmds: [python3 -B -m unittest discover -s .github/scripts]
+
   check:
     desc: Run local lint, Go and release checks
     cmds:
       - task: lint
-      - make lint
       - task: test
       - task: test:release
+
+  mod:
+    desc: Tidy and download Go modules
+    cmds:
+      - go mod tidy
+      - task: setup
+
+  generate:
+    desc: Run Go generators
+    cmds: [go generate ./...]
+
+  all:
+    desc: Tidy modules, generate code, run checks and build the exporter
+    cmds:
+      - task: mod
+      - task: generate
+      - task: check
+      - task: build
+
   build:
-    desc: Build the exporter
-    cmds: [make build]
+    desc: Build the exporter with version information
+    vars: &build-vars
+      GIT_VERSION:
+        sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+      BRANCH:
+        sh: git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown
+      COMMIT:
+        sh: git rev-parse --short HEAD 2>/dev/null || echo unknown
+      DATE:
+        sh: date -u +%Y-%m-%dT%H:%M:%SZ
+    env:
+      CGO_ENABLED: '0'
+      BUILD_LDFLAGS: &ldflags >-
+        -s -w
+        -X github.com/prometheus/common/version.Version={{.VERSION | default .GIT_VERSION}}
+        -X github.com/prometheus/common/version.Branch={{.BRANCH}}
+        -X github.com/prometheus/common/version.Revision={{.COMMIT}}
+        -X github.com/prometheus/common/version.BuildDate={{.DATE}}
+        -X github.com/prometheus/common/version.BuildUser=task
+    cmds:
+      - go build -ldflags "$BUILD_LDFLAGS" -o iperf3_exporter ./cmd/iperf3_exporter
+
+  docker:
+    desc: Build and load a local Linux image (override ARCH, IMAGE or VERSION)
+    vars: *build-vars
+    env:
+      CGO_ENABLED: '0'
+      BUILD_LDFLAGS: *ldflags
+      BUILD_ARCH: '{{.ARCH}}'
+      BUILD_IMAGE: '{{.IMAGE | default "ghcr.io/edgard/iperf3_exporter"}}'
+      BUILD_VERSION: '{{.VERSION | default .GIT_VERSION}}'
+    cmds:
+      - |
+        set -eu
+        arch=${BUILD_ARCH:-$(go env GOARCH)}
+        case "$arch" in
+          ''|*[!a-z0-9_]*) echo "Invalid Go architecture" >&2; exit 1 ;;
+        esac
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        mkdir -p "$work/linux/$arch"
+        GOOS=linux GOARCH="$arch" go build -trimpath -mod=readonly \
+          -ldflags "$BUILD_LDFLAGS" -o "$work/linux/$arch/iperf3_exporter" ./cmd/iperf3_exporter
+        cp Dockerfile "$work"
+        docker buildx build --platform "linux/$arch" --load --build-arg "VERSION=$BUILD_VERSION" \
+          -t "$BUILD_IMAGE:$BUILD_VERSION" "$work"
+
   clean:
     desc: Remove the local binary and dist directory
-    cmds: [make clean]
+    cmds:
+      - rm -f iperf3_exporter
+      - rm -rf dist/
