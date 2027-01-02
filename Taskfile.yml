@@ -42,6 +42,13 @@ tasks:
     desc: Exercise release safeguards offline
     cmds: [python3 -B -m unittest discover -s .github/scripts]
 
+  release:verify:
+    desc: Verify a published release with TAG=<tag>
+    requires:
+      vars: [TAG]
+    cmds:
+      - python3 -B .github/scripts/release.py verify {{.TAG | shellQuote}}
+
   check:
     desc: Run local lint, Go and release checks
     cmds:

@@ -131,7 +131,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: edgard/.github/.github/actions/setup-cosign@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - uses: edgard/.github/.github/actions/setup-cosign@46ac762c4573396261b8498d65cdb455db8115de # master
       - name: Sign the verified multi-platform index
         run: |
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -172,7 +172,7 @@ jobs:
           artifact-ids: ${{ needs.goreleaser.outputs.artifact }}
           merge-multiple: true
           path: dist
-      - uses: edgard/.github/.github/actions/setup-cosign@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - uses: edgard/.github/.github/actions/setup-cosign@46ac762c4573396261b8498d65cdb455db8115de # master
       - name: Validate release files before attestation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -181,7 +181,7 @@ jobs:
           RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
           GORELEASER_CURRENT_TAG: ${{ needs.release-please.outputs.tag }}
         run: python3 -B .github/scripts/release.py prepare
-      - uses: edgard/.github/.github/actions/attest-release@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - uses: edgard/.github/.github/actions/attest-release@46ac762c4573396261b8498d65cdb455db8115de # master
         with:
           dependencies: go.mod
           checksums: dist/sha256sums.txt
@@ -207,7 +207,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: /.github/scripts/release.py
-      - uses: edgard/.github/.github/actions/setup-cosign@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - uses: edgard/.github/.github/actions/setup-cosign@46ac762c4573396261b8498d65cdb455db8115de # master
       - name: Verify immutable release and signed archives
         env:
           GH_TOKEN: ${{ github.token }}
@@ -232,7 +232,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: edgard/.github/.github/actions/setup-cosign@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - uses: edgard/.github/.github/actions/setup-cosign@46ac762c4573396261b8498d65cdb455db8115de # master
       - name: Verify the latest release and published index
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

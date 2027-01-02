@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
-      - uses: edgard/.github/.github/actions/setup-task@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - uses: edgard/.github/.github/actions/setup-task@46ac762c4573396261b8498d65cdb455db8115de # master
       - run: task lint:base
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
@@ -61,7 +61,7 @@ jobs:
         with:
           go-version-file: ${{ matrix.go == 'minimum' && 'go.mod' || '' }}
           go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
-      - uses: edgard/.github/.github/actions/setup-task@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - uses: edgard/.github/.github/actions/setup-task@46ac762c4573396261b8498d65cdb455db8115de # master
       - run: go version && task test
       - if: matrix.go == 'stable'
         run: |
@@ -92,7 +92,7 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
-      - uses: edgard/.github/.github/actions/setup-task@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - uses: edgard/.github/.github/actions/setup-task@46ac762c4573396261b8498d65cdb455db8115de # master
       - name: Cross-compile Windows command and tests
         env:
           GOOS: windows
@@ -114,7 +114,7 @@ jobs:
           done
 
   shared:
-    uses: edgard/.github/.github/workflows/pr-checks.yml@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+    uses: edgard/.github/.github/workflows/pr-checks.yml@46ac762c4573396261b8498d65cdb455db8115de # master
 
   quality-gate:
     name: Quality Gate
@@ -127,6 +127,6 @@ jobs:
       - shared
     if: ${{ always() }}
     steps:
-      - uses: edgard/.github/.github/actions/quality-gate@2e45c6a7bc204a554c4d97e8f001e731d2cf70b1 # master
+      - uses: edgard/.github/.github/actions/quality-gate@46ac762c4573396261b8498d65cdb455db8115de # master
         with:
           results: ${{ toJSON(needs) }}
