@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/edgard/iperf3_exporter/compare/1.4.0...1.4.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/prometheus/common to v0.75.0 ([#63](https://github.com/edgard/iperf3_exporter/issues/63)) ([18873bd](https://github.com/edgard/iperf3_exporter/commit/18873bd316a3101fc443ee99b981d303b34e6476))
+
 ## [1.4.0](https://github.com/edgard/iperf3_exporter/compare/1.3.1...1.4.0) (2026-12-12)
 
 
